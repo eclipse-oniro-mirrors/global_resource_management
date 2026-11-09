@@ -24,6 +24,7 @@
 namespace OHOS {
 namespace Global {
 namespace Resource {
+using namespace ParamErrorMsg;
 using namespace std::placeholders;
 constexpr int PARAMS_NUM_TWO = 2;
 constexpr int PARAMS_NUM_THREE = 3;
@@ -213,7 +214,7 @@ napi_value ResourceManagerNapiAsyncImpl::ProcessNameParamV9(napi_env env, napi_c
             break;
         } else if (i == 1 && ResourceManagerNapiUtils::GetDataType(env, argv[i], dataContext->density_) != SUCCESS) {
             dataContext->Release(env);
-            ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+            ResourceManagerNapiUtils::NapiThrowParamTypeError(env, i, TYPE_NUMBER, argv[i]);
             return nullptr;
         } else if (i == 2 && valueType == napi_function) { // the third callback param
             napi_create_reference(env, argv[i], 1, &dataContext->callbackRef_);
@@ -247,7 +248,7 @@ napi_value ResourceManagerNapiAsyncImpl::ProcessIdParamV9(napi_env env, napi_cal
             break;
         } else if (i == 1 && ResourceManagerNapiUtils::GetDataType(env, argv[i], dataContext->density_) != SUCCESS) {
             dataContext->Release(env);
-            ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+            ResourceManagerNapiUtils::NapiThrowParamTypeError(env, i, TYPE_NUMBER, argv[i]);
             return nullptr;
         } else if (i == 2 && valueType == napi_function) { // the third callback param
             napi_create_reference(env, argv[i], 1, &dataContext->callbackRef_);
@@ -271,15 +272,16 @@ napi_value ResourceManagerNapiAsyncImpl::ProcessResourceParamV9(napi_env env, na
     if (dataContext->addon_ == nullptr) {
         return nullptr;
     }
+    std::string errMsg;
     for (size_t i = 0; i < argc; i++) {
         napi_valuetype valueType;
         napi_typeof(env, argv[i], &valueType);
         if (i == 0 && valueType == napi_object) {
             auto resourcePtr = std::make_shared<ResourceManager::Resource>();
-            int32_t retCode = ResourceManagerNapiUtils::GetResourceObject(env, resourcePtr, argv[0]);
+            int32_t retCode = ResourceManagerNapiUtils::GetResourceObject(env, resourcePtr, argv[0], errMsg);
             if (retCode != SUCCESS) {
                 RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get native Resource object");
-                ResourceManagerNapiUtils::NapiThrow(env, retCode);
+                ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, retCode);
                 return nullptr;
             }
             dataContext->resource_ = resourcePtr;
@@ -288,7 +290,7 @@ napi_value ResourceManagerNapiAsyncImpl::ProcessResourceParamV9(napi_env env, na
             break;
         } else if (i == 1 && ResourceManagerNapiUtils::GetDataType(env, argv[i], dataContext->density_) != SUCCESS) {
             dataContext->Release(env);
-            ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+            ResourceManagerNapiUtils::NapiThrowParamTypeError(env, i, TYPE_NUMBER, argv[i]);
             return nullptr;
         } else if (i == 2 && valueType == napi_function) { // the third callback param
             napi_create_reference(env, argv[i], 1, &dataContext->callbackRef_);
@@ -312,6 +314,7 @@ napi_value ResourceManagerNapiAsyncImpl::ProcessOnlyIdParam(napi_env env, napi_c
     if (dataContext->addon_ == nullptr) {
         return nullptr;
     }
+    std::string errMsg;
     for (size_t i = 0; i < argc; i++) {
         napi_valuetype valueType;
         napi_typeof(env, argv[i], &valueType);
@@ -324,9 +327,9 @@ napi_value ResourceManagerNapiAsyncImpl::ProcessOnlyIdParam(napi_env env, napi_c
             dataContext->path_ = ResourceManagerNapiUtils::GetResNameOrPath(env, argc, argv);
         } else if (i == 0 && valueType == napi_object) {
             std::shared_ptr<ResourceManager::Resource> resourcePtr = std::make_shared<ResourceManager::Resource>();
-            int32_t retCode = ResourceManagerNapiUtils::GetResourceObject(env, resourcePtr, argv[0]);
+            int32_t retCode = ResourceManagerNapiUtils::GetResourceObject(env, resourcePtr, argv[0], errMsg);
             if (retCode != SUCCESS) {
-                ResourceManagerNapiUtils::NapiThrow(env, retCode);
+                ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, retCode);
                 return nullptr;
             }
             dataContext->resource_ = resourcePtr;
@@ -348,6 +351,7 @@ napi_value ResourceManagerNapiAsyncImpl::ProcessIdNameParam(napi_env env, napi_c
     if (dataContext->addon_ == nullptr) {
         return nullptr;
     }
+    std::string errMsg;
     for (size_t i = 0; i < argc; i++) {
         napi_valuetype valueType;
         if (napi_typeof(env, argv[i], &valueType) != napi_ok) {
@@ -360,7 +364,7 @@ napi_value ResourceManagerNapiAsyncImpl::ProcessIdNameParam(napi_env env, napi_c
             dataContext->resName_ = ResourceManagerNapiUtils::GetResNameOrPath(env, argc, argv);
         } else if (i == 0 && valueType == napi_object) {
             std::shared_ptr<ResourceManager::Resource> resourcePtr = std::make_shared<ResourceManager::Resource>();
-            int32_t retCode = ResourceManagerNapiUtils::GetResourceObject(env, resourcePtr, argv[0]);
+            int32_t retCode = ResourceManagerNapiUtils::GetResourceObject(env, resourcePtr, argv[0], errMsg);
             if (retCode != SUCCESS) {
                 RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get native Resource object");
                 return nullptr;
@@ -368,7 +372,7 @@ napi_value ResourceManagerNapiAsyncImpl::ProcessIdNameParam(napi_env env, napi_c
             dataContext->resource_ = resourcePtr;
         } else if (i == 1 && valueType != napi_number) { // the second quantity param
             RESMGR_HILOGE(RESMGR_JS_TAG, "Parameter type is not napi_number");
-            ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+            ResourceManagerNapiUtils::NapiThrowParamTypeError(env, i, TYPE_NUMBER, argv[i]);
             return nullptr;
         } else if (i == 1 && valueType == napi_number) {
             // dataContext->param_ is the quantity to select plural string
@@ -445,16 +449,31 @@ auto getStringFunc = [](napi_env env, void* data) {
     dataContext->createValueFunc_ = ResourceManagerNapiUtils::CreateJsString;
 };
 
-napi_value ResourceManagerNapiAsyncImpl::GetStringValue(napi_env env, napi_callback_info info)
+// Dispatches argv[0] to ProcessIdParamV9 (number) or ProcessResourceParamV9 (object).
+// Throws 401 for missing/wrong-type params.
+napi_value ResourceManagerNapiAsyncImpl::ProcessIdResourceParam(napi_env env, napi_callback_info info,
+    const std::string &name, napi_async_execute_callback execute)
 {
-    if (ResourceManagerNapiUtils::IsNapiNumber(env, info)) {
-        return ProcessIdParamV9(env, info, "getStringValue", getStringFunc);
-    } else if (ResourceManagerNapiUtils::IsNapiObject(env, info)) {
-        return ProcessResourceParamV9(env, info, "getStringValue", getStringFunc);
-    } else {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    GET_PARAMS(env, info, PARAMS_NUM_THREE);
+    std::string errMsg;
+    if (!ResourceManagerNapiUtils::CheckRequiredParam(env, argc, argv, 0, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
+    napi_valuetype valueType = ResourceManagerNapiUtils::GetType(env, argv[0]);
+    if (valueType == napi_number) {
+        return ProcessIdParamV9(env, info, name, execute);
+    } else if (valueType == napi_object) {
+        return ProcessResourceParamV9(env, info, name, execute);
+    } else {
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, 0, TYPE_NUMBER_OR_RESOURCE, argv[0]);
+        return nullptr;
+    }
+}
+
+napi_value ResourceManagerNapiAsyncImpl::GetStringValue(napi_env env, napi_callback_info info)
+{
+    return ProcessIdResourceParam(env, info, "getStringValue", getStringFunc);
 }
 
 napi_value ResourceManagerNapiAsyncImpl::GetString(napi_env env, napi_callback_info info)
@@ -469,8 +488,7 @@ auto getStringByNameFunc = [](napi_env env, void* data) {
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("GetStringByName failed state", false, state);
 #if !defined(__IDE_PREVIEW__)
-        ReportGetResourceByNameFail(dataContext->resName_, dataContext->value_,
-            "failed in getStringByNameFunc");
+        ReportGetResourceByNameFail(dataContext->resName_, dataContext->value_, "failed in getStringByNameFunc");
 #endif
         return;
     }
@@ -479,8 +497,10 @@ auto getStringByNameFunc = [](napi_env env, void* data) {
 
 napi_value ResourceManagerNapiAsyncImpl::GetStringByName(napi_env env, napi_callback_info info)
 {
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    GET_PARAMS(env, info, PARAMS_NUM_TWO);
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     return ProcessNameParamV9(env, info, "getStringByName", getStringByNameFunc);
@@ -522,20 +542,15 @@ napi_value ResourceManagerNapiAsyncImpl::GetStringArray(napi_env env, napi_callb
 
 napi_value ResourceManagerNapiAsyncImpl::GetStringArrayValue(napi_env env, napi_callback_info info)
 {
-    if (ResourceManagerNapiUtils::IsNapiNumber(env, info)) {
-        return ProcessIdParamV9(env, info, "getStringArrayValue", getStringArrayFunc);
-    } else if (ResourceManagerNapiUtils::IsNapiObject(env, info)) {
-        return ProcessResourceParamV9(env, info, "getStringArrayValue", getStringArrayFunc);
-    } else {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
-        return nullptr;
-    }
+    return ProcessIdResourceParam(env, info, "getStringArrayValue", getStringArrayFunc);
 }
 
 napi_value ResourceManagerNapiAsyncImpl::GetStringArrayByName(napi_env env, napi_callback_info info)
 {
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    GET_PARAMS(env, info, PARAMS_NUM_TWO);
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     return ProcessNameParamV9(env, info, "GetStringArrayByName", getStringArrayFunc);
@@ -564,14 +579,7 @@ auto getMediaFunc = [](napi_env env, void *data) {
 
 napi_value ResourceManagerNapiAsyncImpl::GetMediaContent(napi_env env, napi_callback_info info)
 {
-    if (ResourceManagerNapiUtils::IsNapiNumber(env, info)) {
-        return ProcessIdParamV9(env, info, "getMediaContent", getMediaFunc);
-    } else if (ResourceManagerNapiUtils::IsNapiObject(env, info)) {
-        return ProcessResourceParamV9(env, info, "getMediaContent", getMediaFunc);
-    } else {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
-        return nullptr;
-    }
+    return ProcessIdResourceParam(env, info, "getMediaContent", getMediaFunc);
 }
 
 napi_value ResourceManagerNapiAsyncImpl::GetMedia(napi_env env, napi_callback_info info)
@@ -619,14 +627,7 @@ auto getMediaBase64Func = [](napi_env env, void *data) {
 
 napi_value ResourceManagerNapiAsyncImpl::GetMediaContentBase64(napi_env env, napi_callback_info info)
 {
-    if (ResourceManagerNapiUtils::IsNapiNumber(env, info)) {
-        return ProcessIdParamV9(env, info, "getMediaContentBase64", getMediaBase64Func);
-    } else if (ResourceManagerNapiUtils::IsNapiObject(env, info)) {
-        return ProcessResourceParamV9(env, info, "getMediaContentBase64", getMediaBase64Func);
-    } else {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
-        return nullptr;
-    }
+    return ProcessIdResourceParam(env, info, "getMediaContentBase64", getMediaBase64Func);
 }
 
 napi_value ResourceManagerNapiAsyncImpl::GetMediaBase64(napi_env env, napi_callback_info info)
@@ -643,8 +644,10 @@ napi_value ResourceManagerNapiAsyncImpl::GetMediaBase64(napi_env env, napi_callb
 
 napi_value ResourceManagerNapiAsyncImpl::GetMediaBase64ByName(napi_env env, napi_callback_info info)
 {
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    GET_PARAMS(env, info, PARAMS_NUM_TWO);
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
 #if !defined(__IDE_PREVIEW__)
@@ -689,8 +692,9 @@ auto getPluralCapFunc = [](napi_env env, void *data) {
 
 napi_value ResourceManagerNapiAsyncImpl::GetPluralStringValue(napi_env env, napi_callback_info info)
 {
-    if (ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    GET_PARAMS(env, info, PARAMS_NUM_THREE);
+    if (argc > 0 && ResourceManagerNapiUtils::GetType(env, argv[0]) == napi_string) {
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, 0, TYPE_NUMBER_OR_RESOURCE, argv[0]);
         return nullptr;
     }
     return ProcessIdNameParam(env, info, "getPluralStringValue", getPluralCapFunc);
@@ -698,8 +702,10 @@ napi_value ResourceManagerNapiAsyncImpl::GetPluralStringValue(napi_env env, napi
 
 napi_value ResourceManagerNapiAsyncImpl::GetPluralStringByName(napi_env env, napi_callback_info info)
 {
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    GET_PARAMS(env, info, PARAMS_NUM_TWO);
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     return ProcessIdNameParam(env, info, "GetPluralStringByName", getPluralCapFunc);
@@ -723,8 +729,10 @@ auto g_getRawFileFunc = [](napi_env env, void* data) {
 
 napi_value ResourceManagerNapiAsyncImpl::GetRawFileContent(napi_env env, napi_callback_info info)
 {
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    GET_PARAMS(env, info, PARAMS_NUM_TWO);
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     return ProcessOnlyIdParam(env, info, "getRawFileContent", g_getRawFileFunc);
@@ -747,8 +755,10 @@ auto g_getRawFileDescriptorFunc = [](napi_env env, void* data) {
 
 napi_value ResourceManagerNapiAsyncImpl::GetRawFd(napi_env env, napi_callback_info info)
 {
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    GET_PARAMS(env, info, PARAMS_NUM_TWO);
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     return ProcessOnlyIdParam(env, info, "getRawFd", g_getRawFileDescriptorFunc);
@@ -766,8 +776,10 @@ auto closeRawFileDescriptorFunc = [](napi_env env, void* data) {
 
 napi_value ResourceManagerNapiAsyncImpl::CloseRawFd(napi_env env, napi_callback_info info)
 {
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    GET_PARAMS(env, info, PARAMS_NUM_TWO);
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     return ProcessOnlyIdParam(env, info, "closeRawFd", closeRawFileDescriptorFunc);
@@ -792,8 +804,10 @@ auto getMediaByNameFunc = [](napi_env env, void *data) {
 
 napi_value ResourceManagerNapiAsyncImpl::GetMediaByName(napi_env env, napi_callback_info info)
 {
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    GET_PARAMS(env, info, PARAMS_NUM_TWO);
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
 #if !defined(__IDE_PREVIEW__)
@@ -838,8 +852,10 @@ auto getRawFileListFunc = [](napi_env env, void* data) {
 
 napi_value ResourceManagerNapiAsyncImpl::GetRawFileList(napi_env env, napi_callback_info info)
 {
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    GET_PARAMS(env, info, PARAMS_NUM_TWO);
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     return ProcessOnlyIdParam(env, info, "getRawFileList", getRawFileListFunc);
@@ -866,14 +882,7 @@ auto getColorFunc = [](napi_env env, void* data) {
 
 napi_value ResourceManagerNapiAsyncImpl::GetColor(napi_env env, napi_callback_info info)
 {
-    if (ResourceManagerNapiUtils::IsNapiNumber(env, info)) {
-        return ProcessIdParamV9(env, info, "getColor", getColorFunc);
-    } else if (ResourceManagerNapiUtils::IsNapiObject(env, info)) {
-        return ProcessResourceParamV9(env, info, "getColor", getColorFunc);
-    } else {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
-        return nullptr;
-    }
+    return ProcessIdResourceParam(env, info, "getColor", getColorFunc);
 }
 
 auto getColorByNameFunc = [](napi_env env, void* data) {
@@ -889,8 +898,10 @@ auto getColorByNameFunc = [](napi_env env, void* data) {
 
 napi_value ResourceManagerNapiAsyncImpl::GetColorByName(napi_env env, napi_callback_info info)
 {
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    GET_PARAMS(env, info, PARAMS_NUM_TWO);
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     return ProcessNameParamV9(env, info, "getColorByName", getColorByNameFunc);

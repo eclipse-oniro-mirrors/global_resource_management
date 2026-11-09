@@ -18,16 +18,19 @@
 #include "hilog/log_cpp.h"
 #include "securec.h"
 #include "utils/string_utils.h"
+#include "param_error_msg.h"
+#include "napi_type_utils.h"
 #include <cstdint>
 
 namespace OHOS {
 namespace Global {
 namespace Resource {
+using namespace ParamErrorMsg;
 constexpr int ARRAY_SUBCRIPTOR_ZERO = 0;
 constexpr int PARAMS_NUM_TWO = 2;
 
 const std::unordered_map<int32_t, std::string> ResourceManagerNapiUtils::ErrorCodeToMsg {
-    {ERROR_CODE_INVALID_INPUT_PARAMETER, "Invalid input parameter"},
+    {ERROR_CODE_INVALID_INPUT_PARAMETER, "Parameter error."},
     {ERROR_CODE_RES_ID_NOT_FOUND,
         "Invalid resource ID: %lu. ID not found in loaded hap/hsp packages. Please confirm:\n\
         1. Whether the resource ID is correct;\n\
@@ -62,7 +65,7 @@ const std::unordered_map<int32_t, std::string> ResourceManagerNapiUtils::ErrorCo
         Verify that placeholder types in string resource match input parameter types."},
     {ERROR_CODE_SYSTEM_RES_MANAGER_GET_FAILED, "Failed to access the system resource"},
     {ERROR_CODE_OVERLAY_RES_PATH_INVALID, "Invalid overlay path"},
-    {ERROR, "Unknow error"}
+    {ERROR, "Unknown error"}
 };
 
 bool ResourceManagerNapiUtils::IsNapiString(napi_env env, napi_callback_info info)
@@ -108,6 +111,34 @@ napi_valuetype ResourceManagerNapiUtils::GetType(napi_env env, napi_value value)
     napi_valuetype valueType = napi_valuetype::napi_undefined;
     napi_typeof(env, value, &valueType);
     return valueType;
+}
+
+bool ResourceManagerNapiUtils::CheckRequiredParam(napi_env env, size_t argc, napi_value *argv, size_t index,
+    std::string &errMsg)
+{
+    if (argc <= index || argv == nullptr) {
+        errMsg = BuildParamCountError(index + 1, argc);
+        return false;
+    }
+    napi_valuetype valueType = GetType(env, argv[index]);
+    if (valueType == napi_undefined || valueType == napi_null) {
+        errMsg = BuildParamRequiredError(index);
+        return false;
+    }
+    return true;
+}
+
+bool ResourceManagerNapiUtils::CheckStringParam(napi_env env, size_t argc, napi_value *argv, std::string &errMsg)
+{
+    if (!CheckRequiredParam(env, argc, argv, ARRAY_SUBCRIPTOR_ZERO, errMsg)) {
+        return false;
+    }
+    napi_valuetype valueType = GetType(env, argv[ARRAY_SUBCRIPTOR_ZERO]);
+    if (valueType != napi_string) {
+        errMsg = BuildParamTypeError(ARRAY_SUBCRIPTOR_ZERO, TYPE_STRING, NapiTypeToString(valueType));
+        return false;
+    }
+    return true;
 }
 
 std::string ResourceManagerNapiUtils::GetResNameOrPath(napi_env env, size_t argc, napi_value *argv)
@@ -202,6 +233,48 @@ void ResourceManagerNapiUtils::NapiThrowBusinessError(napi_env env, int32_t errC
     if (errMsg != "") {
         napi_throw_business_error(env, errCode, errMsg.c_str());
     }
+}
+
+void ResourceManagerNapiUtils::NapiThrowParamTypeError(napi_env env, size_t index,
+    const std::string &expectedType, napi_value value)
+{
+    napi_valuetype actualType = GetType(env, value);
+    std::string errMsg = BuildParamTypeError(index, expectedType, NapiTypeToString(actualType));
+    NapiThrowParamError(env, errMsg);
+}
+
+void ResourceManagerNapiUtils::NapiThrowParamTypeErrorBE(napi_env env, size_t index,
+    const std::string &expectedType, napi_value value)
+{
+    napi_valuetype actualType = GetType(env, value);
+    std::string errMsg = BuildParamTypeError(index, expectedType, NapiTypeToString(actualType));
+    NapiThrowParamErrorBE(env, errMsg);
+}
+
+void ResourceManagerNapiUtils::NapiThrowParamError(napi_env env, const std::string &errMsg, int32_t state)
+{
+    if (state != ERROR_CODE_INVALID_INPUT_PARAMETER) {
+        NapiThrow(env, state);
+        return;
+    }
+    std::string fullMsg = PARAM_ERROR_PREFIX;
+    fullMsg += errMsg;
+    napi_value code = nullptr;
+    napi_create_string_latin1(env, std::to_string(ERROR_CODE_INVALID_INPUT_PARAMETER).c_str(), NAPI_AUTO_LENGTH, &code);
+    napi_value message = nullptr;
+    napi_create_string_latin1(env, fullMsg.c_str(), NAPI_AUTO_LENGTH, &message);
+    napi_value error = nullptr;
+    napi_create_error(env, code, message, &error);
+    if (error != nullptr) {
+        napi_throw(env, error);
+    }
+}
+
+void ResourceManagerNapiUtils::NapiThrowParamErrorBE(napi_env env, const std::string &detail)
+{
+    std::string fullMsg = PARAM_ERROR_PREFIX;
+    fullMsg += detail;
+    napi_throw_business_error(env, ERROR_CODE_INVALID_INPUT_PARAMETER, fullMsg.c_str());
 }
 
 napi_value ResourceManagerNapiUtils::CreateJsArray(napi_env env, ResMgrDataContext &dataContext)
@@ -355,7 +428,7 @@ napi_value ResourceManagerNapiUtils::CreateJsBool(napi_env env, ResMgrDataContex
 }
 
 bool ResourceManagerNapiUtils::GetResourceObjectName(napi_env env,
-    std::shared_ptr<ResourceManager::Resource> &resourcePtr, napi_value &value, int32_t type)
+    std::shared_ptr<ResourceManager::Resource> &resourcePtr, napi_value &value, int32_t type, std::string &errMsg)
 {
     std::string typeName("moduleName");
     if (type == 0) {
@@ -364,23 +437,32 @@ bool ResourceManagerNapiUtils::GetResourceObjectName(napi_env env,
     napi_value name;
     napi_status status = napi_get_named_property(env, value, typeName.c_str(), &name);
     if (status != napi_ok || name == nullptr) {
-        RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get resource name property");
+        errMsg = BuildObjPropertyRequiredError(0, typeName);
+        RESMGR_HILOGE(RESMGR_JS_TAG, "%{public}s", errMsg.c_str());
         return false;
     }
-    if (ResourceManagerNapiUtils::GetType(env, name) != napi_string) {
-        RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get resource name string");
+    napi_valuetype nameType = ResourceManagerNapiUtils::GetType(env, name);
+    if (nameType == napi_undefined || nameType == napi_null) {
+        errMsg = BuildObjPropertyRequiredError(0, typeName);
+        return false;
+    }
+    if (nameType != napi_string) {
+        errMsg = BuildObjPropertyTypeError(0, typeName, TYPE_STRING, NapiTypeToString(nameType));
+        RESMGR_HILOGE(RESMGR_JS_TAG, "%{public}s", errMsg.c_str());
         return false;
     }
     size_t len = 0;
     status = napi_get_value_string_utf8(env, name, nullptr, 0, &len);
     if (status != napi_ok) {
-        RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get resource len");
+        errMsg = BuildObjPropertyValueError(0, typeName, "Failed to convert string value");
+        RESMGR_HILOGE(RESMGR_JS_TAG, "%{public}s", errMsg.c_str());
         return false;
     }
     std::vector<char> buf(len + 1);
     status = napi_get_value_string_utf8(env, name, buf.data(), len + 1, &len);
     if (status != napi_ok) {
-        RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get resource name value");
+        errMsg = BuildObjPropertyValueError(0, typeName, "Failed to convert string value");
+        RESMGR_HILOGE(RESMGR_JS_TAG, "%{public}s", errMsg.c_str());
         return false;
     }
     if (type == 0) {
@@ -392,16 +474,24 @@ bool ResourceManagerNapiUtils::GetResourceObjectName(napi_env env,
 }
 
 bool ResourceManagerNapiUtils::GetResourceObjectId(napi_env env,
-    std::shared_ptr<ResourceManager::Resource> &resourcePtr, napi_value &value)
+    std::shared_ptr<ResourceManager::Resource> &resourcePtr, napi_value &value, std::string &errMsg)
 {
     napi_value id;
     napi_status status = napi_get_named_property(env, value, "id", &id);
     if (status != napi_ok || id == nullptr) {
-        RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get resource id property");
+        errMsg = BuildObjPropertyRequiredError(0, "id");
+        RESMGR_HILOGE(RESMGR_JS_TAG, "%{public}s", errMsg.c_str());
         return false;
     }
-    if (ResourceManagerNapiUtils::GetType(env, id) != napi_number) {
-        RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get resource id number");
+    napi_valuetype idType = ResourceManagerNapiUtils::GetType(env, id);
+    if (idType == napi_undefined || idType == napi_null) {
+        errMsg = BuildObjPropertyRequiredError(0, "id");
+        RESMGR_HILOGE(RESMGR_JS_TAG, "%{public}s", errMsg.c_str());
+        return false;
+    }
+    if (idType != napi_number) {
+        errMsg = BuildObjPropertyTypeError(0, "id", TYPE_NUMBER, NapiTypeToString(idType));
+        RESMGR_HILOGE(RESMGR_JS_TAG, "%{public}s", errMsg.c_str());
         return false;
     }
     int64_t resId = 0;
@@ -411,7 +501,8 @@ bool ResourceManagerNapiUtils::GetResourceObjectId(napi_env env,
         return true;
     }
     if (status != napi_ok || resId < 0 || resId > UINT32_MAX) {
-        RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get resource id value");
+        errMsg = BuildObjPropertyValueError(0, "id", "Value out of range [0, 4294967295]");
+        RESMGR_HILOGE(RESMGR_JS_TAG, "%{public}s", errMsg.c_str());
         return false;
     }
     resourcePtr->id = static_cast<uint32_t>(resId);
@@ -419,21 +510,21 @@ bool ResourceManagerNapiUtils::GetResourceObjectId(napi_env env,
 }
 
 int32_t ResourceManagerNapiUtils::GetResourceObject(napi_env env,
-    std::shared_ptr<ResourceManager::Resource> &resourcePtr, napi_value &value)
+    std::shared_ptr<ResourceManager::Resource> &resourcePtr, napi_value &value, std::string &errMsg)
 {
     if (resourcePtr == nullptr) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "resourcePtr == nullptr");
         return ERROR;
     }
-    if (!GetResourceObjectName(env, resourcePtr, value, 0)) {
+    if (!GetResourceObjectName(env, resourcePtr, value, 0, errMsg)) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get bundleName");
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
-    if (!GetResourceObjectName(env, resourcePtr, value, 1)) {
+    if (!GetResourceObjectName(env, resourcePtr, value, 1, errMsg)) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get moduleName");
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
-    if (!GetResourceObjectId(env, resourcePtr, value)) {
+    if (!GetResourceObjectId(env, resourcePtr, value, errMsg)) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get id");
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
@@ -630,7 +721,7 @@ bool ResourceManagerNapiUtils::SetIntProperty(napi_env env,
 }
 
 RState ResourceManagerNapiUtils::GetConfigObject(napi_env env,
-    napi_value object, std::unique_ptr<ResMgrDataContext> &dataContext)
+    napi_value object, std::unique_ptr<ResMgrDataContext> &dataContext, std::string &errMsg)
 {
     napi_valuetype valueType;
     napi_typeof(env, object, &valueType);
@@ -640,28 +731,48 @@ RState ResourceManagerNapiUtils::GetConfigObject(napi_env env,
     }
     if (valueType != napi_object) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "GetConfigObject, param not object");
+        errMsg = BuildParamTypeError(ARRAY_SUBCRIPTOR_ZERO, TYPE_OBJECT, NapiTypeToString(valueType));
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
 
     ResConfig *config = CreateDefaultResConfig();
     if (config == nullptr) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "GetConfigObject, new config failed");
+        errMsg = "Failed to allocate ResConfig";
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
     dataContext->overrideResConfig_.reset(config);
 
-    if (!GetEnumParamOfConfig(env, dataContext->overrideResConfig_, object)) {
+    if (!GetEnumParamOfConfig(env, dataContext->overrideResConfig_, object, errMsg)) {
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
-    if (!GetLocaleOfConfig(env, dataContext->overrideResConfig_, object)) {
+    if (!GetLocaleOfConfig(env, dataContext->overrideResConfig_, object, errMsg)) {
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
 
     return SUCCESS;
 }
 
-bool ResourceManagerNapiUtils::GetEnumParamOfConfig(napi_env env,
-    std::shared_ptr<ResConfig> configPtr, napi_value &object)
+void ResourceManagerNapiUtils::SetEnumConfigValue(std::shared_ptr<ResConfig> configPtr, const std::string &property,
+    int value)
+{
+    if (property == "direction") {
+        configPtr->SetDirection(static_cast<Direction>(value));
+    } else if (property == "deviceType") {
+        configPtr->SetDeviceType(static_cast<DeviceType>(value));
+    } else if (property == "screenDensity") {
+        configPtr->SetScreenDensityDpi(static_cast<ScreenDensity>(value));
+    } else if (property == "colorMode") {
+        configPtr->SetColorMode(static_cast<ColorMode>(value));
+    } else if (property == "mcc") {
+        configPtr->SetMcc(value);
+    } else if (property == "mnc") {
+        configPtr->SetMnc(value);
+    }
+}
+
+bool ResourceManagerNapiUtils::GetEnumParamOfConfig(napi_env env, std::shared_ptr<ResConfig> configPtr,
+    napi_value &object, std::string &errMsg)
 {
     std::vector<std::string> properties = {"direction", "deviceType", "screenDensity", "colorMode", "mcc", "mnc"};
     for (const auto& property : properties) {
@@ -669,84 +780,94 @@ bool ResourceManagerNapiUtils::GetEnumParamOfConfig(napi_env env,
         napi_status status = napi_get_named_property(env, object, property.c_str(), &napi_val);
         if (status != napi_ok) {
             RESMGR_HILOGE(RESMGR_JS_TAG, "GetEnumParamOfConfig failed to get property %{public}s", property.c_str());
+            errMsg = BuildObjPropertyRequiredError(0, property);
             return false;
         }
         if (napi_val == nullptr) {
             RESMGR_HILOGD(RESMGR_JS_TAG, "GetEnumParamOfConfig property %{public}s not set", property.c_str());
             continue;
         }
-        if (ResourceManagerNapiUtils::GetType(env, napi_val) != napi_number) {
-            RESMGR_HILOGE(RESMGR_JS_TAG,
-                "GetEnumParamOfConfig type of property %{public}s is not number", property.c_str());
+        napi_valuetype valueType = GetType(env, napi_val);
+        if (valueType == napi_undefined || valueType == napi_null) {
+            errMsg = BuildObjPropertyRequiredError(0, property);
+            return false;
+        }
+        if (valueType != napi_number) {
+            RESMGR_HILOGE(RESMGR_JS_TAG, "GetEnumParamOfConfig type of property %{public}s is not number",
+                property.c_str());
+            errMsg = BuildObjPropertyTypeError(0, property, TYPE_NUMBER, NapiTypeToString(valueType));
             return false;
         }
         int value;
         status = napi_get_value_int32(env, napi_val, &value);
         if (status != napi_ok) {
-            RESMGR_HILOGE(RESMGR_JS_TAG,
-                "GetEnumParamOfConfig failed to get value of property %{public}s", property.c_str());
+            RESMGR_HILOGE(RESMGR_JS_TAG, "GetEnumParamOfConfig failed to get value of property %{public}s",
+                property.c_str());
+            errMsg = BuildObjPropertyValueError(0, property, "Failed to convert number value");
             return false;
         }
-
         RESMGR_HILOGD(RESMGR_JS_TAG, "GetEnumParamOfConfig, %{public}s = %{public}d", property.c_str(), value);
-        if (property == "direction") {
-            configPtr->SetDirection(static_cast<Direction>(value));
-        } else if (property == "deviceType") {
-            configPtr->SetDeviceType(static_cast<DeviceType>(value));
-        } else if (property == "screenDensity") {
-            configPtr->SetScreenDensityDpi(static_cast<ScreenDensity>(value));
-        } else if (property == "colorMode") {
-            configPtr->SetColorMode(static_cast<ColorMode>(value));
-        } else if (property == "mcc") {
-            configPtr->SetMcc(value);
-        } else if (property == "mnc") {
-            configPtr->SetMnc(value);
-        }
+        SetEnumConfigValue(configPtr, property, value);
     }
     return true;
 }
 
-bool ResourceManagerNapiUtils::GetLocaleOfConfig(
-    napi_env env, std::shared_ptr<ResConfig> configPtr, napi_value &object)
+bool ResourceManagerNapiUtils::ReadLocaleString(napi_env env, napi_value locale,
+    napi_valuetype localeType, std::shared_ptr<ResConfig> configPtr, std::string &errMsg)
 {
-#ifdef SUPPORT_GRAPHICS
-    napi_value locale;
-    napi_status status = napi_get_named_property(env, object, "locale", &locale);
-    if (status != napi_ok) {
-        RESMGR_HILOGE(RESMGR_JS_TAG, "GetLocaleOfConfig failed to get property locale");
-        return false;
-    }
-    if (locale == nullptr) {
-        RESMGR_HILOGD(RESMGR_JS_TAG, "GetLocaleOfConfig property locale not set");
-        return true;
-    }
-    if (ResourceManagerNapiUtils::GetType(env, locale) != napi_string) {
-        RESMGR_HILOGE(RESMGR_JS_TAG, "GetLocaleOfConfig type of property locale is not string");
-        return false;
-    }
-
     size_t len = 0;
-    status = napi_get_value_string_utf8(env, locale, nullptr, 0, &len);
+    napi_status status = napi_get_value_string_utf8(env, locale, nullptr, 0, &len);
     if (status != napi_ok) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "GetLocaleOfConfig failed to get locale len");
+        errMsg = BuildObjPropertyValueError(0, "locale", "Failed to convert string value");
         return false;
     }
     if (len == 0) {
         RESMGR_HILOGD(RESMGR_JS_TAG, "GetLocaleOfConfig locale not set or empty");
         return true;
     }
-
     std::vector<char> buf(len + 1);
     status = napi_get_value_string_utf8(env, locale, buf.data(), len + 1, &len);
     if (status != napi_ok) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "GetLocaleOfConfig failed to get locale value");
+        errMsg = BuildObjPropertyValueError(0, "locale", "Failed to convert string value");
         return false;
     }
-
     if (configPtr->SetLocaleInfo(buf.data()) != SUCCESS) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "GetLocaleOfConfig failed to SetLocaleInfo");
+        errMsg = BuildObjPropertyValueError(0, "locale", "Invalid locale string format");
         return false;
     }
+    return true;
+}
+
+bool ResourceManagerNapiUtils::GetLocaleOfConfig(napi_env env, std::shared_ptr<ResConfig> configPtr,
+    napi_value &object, std::string &errMsg)
+{
+#ifdef SUPPORT_GRAPHICS
+    napi_value locale;
+    napi_status status = napi_get_named_property(env, object, "locale", &locale);
+    if (status != napi_ok) {
+        RESMGR_HILOGE(RESMGR_JS_TAG, "GetLocaleOfConfig failed to get property locale");
+        errMsg = BuildObjPropertyRequiredError(0, "locale");
+        return false;
+    }
+    if (locale == nullptr) {
+        RESMGR_HILOGD(RESMGR_JS_TAG, "GetLocaleOfConfig property locale not set");
+        return true;
+    }
+    napi_valuetype localeType = GetType(env, locale);
+    if (localeType == napi_undefined || localeType == napi_null) {
+        RESMGR_HILOGE(RESMGR_JS_TAG, "GetLocaleOfConfig type of property locale is not string");
+        errMsg = BuildObjPropertyRequiredError(0, "locale");
+        return false;
+    }
+    if (localeType != napi_string) {
+        RESMGR_HILOGE(RESMGR_JS_TAG, "GetLocaleOfConfig type of property locale is not string");
+        errMsg = BuildObjPropertyTypeError(0, "locale", TYPE_STRING, NapiTypeToString(localeType));
+        return false;
+    }
+    return ReadLocaleString(env, locale, localeType, configPtr, errMsg);
 #endif
     return true;
 }
@@ -773,7 +894,7 @@ napi_value ResourceManagerNapiUtils::CreateJsSymbol(napi_env env, ResMgrDataCont
 
 RState ResourceManagerNapiUtils::GetDataType(napi_env env, napi_value value, uint32_t& density)
 {
-    napi_valuetype valuetype;
+    napi_valuetype valuetype = napi_undefined;
     napi_typeof(env, value, &valuetype);
     if (valuetype == napi_undefined || valuetype == napi_null) {
         return SUCCESS;

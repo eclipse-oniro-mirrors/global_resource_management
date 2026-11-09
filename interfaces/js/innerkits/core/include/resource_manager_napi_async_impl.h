@@ -101,6 +101,9 @@ private:
 
     static napi_value GetColorByName(napi_env env, napi_callback_info info);
 
+    static napi_value ProcessIdResourceParam(napi_env env, napi_callback_info info, const std::string &name,
+        napi_async_execute_callback execute);
+
     static napi_value ProcessIdParamV9(napi_env env, napi_callback_info info, const std::string &name,
         napi_async_execute_callback execute);
 
