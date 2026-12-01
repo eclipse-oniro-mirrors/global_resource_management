@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+RESMGR_HEX_V1
+00526573746f6f6c563220362e302e302e30303100000000000000000000000000000000000000000000000000000000000000000000000000000000
+000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+000000000000000000fc00000001000000e10000004b4559530100000001000000000000006e65000049445353410000000100000001000000090000
+00310000000100000000000001e1000000190000006f686f735f6d6f64756c655f76617269616e745f636f6c6f720000000114000000010000000100
+0000fc000000050068656c6c6f

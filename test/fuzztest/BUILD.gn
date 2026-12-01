@@ -16,7 +16,9 @@ group("fuzztest") {
   deps = []
 
   deps += [
-    # deps file
+    "addresource_fuzzer:AddResourceFuzzTest",
+    "happarserv1_fuzzer:HapParserV1FuzzTest",
+    "happarserv2_fuzzer:HapParserV2FuzzTest",
     "resmgr_fuzzer:ResmgrFuzzTest",
   ]
 }
