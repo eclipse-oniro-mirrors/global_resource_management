@@ -17,6 +17,7 @@
 #define RESOURCE_MANAGER_NAPI_UTILS_H
 
 #include "resource_manager_data_context.h"
+#include "param_error_msg.h"
 namespace OHOS {
 namespace Global {
 namespace Resource {
@@ -64,15 +65,37 @@ public:
 
     static void NapiThrowBusinessError(napi_env env, int32_t errCode, ...);
 
+    // When state==401, throws "Parameter error. " + errMsg by concatenation; otherwise falls back to NapiThrow.
+    static void NapiThrowParamError(napi_env env, const std::string &errMsg,
+        int32_t state = ERROR_CODE_INVALID_INPUT_PARAMETER);
+
+    // API 21+ variant (number code).
+    static void NapiThrowParamErrorBE(napi_env env, const std::string &detail);
+
+    // Type mismatch helper: gets actual type and throws 401 (string code).
+    static void NapiThrowParamTypeError(napi_env env, size_t index,
+        const std::string &expectedType, napi_value value);
+
+    // API 21+ variant (number code).
+    static void NapiThrowParamTypeErrorBE(napi_env env, size_t index,
+        const std::string &expectedType, napi_value value);
+
+    // Validates argv[0] as required string. Fills errMsg and returns false on failure.
+    static bool CheckStringParam(napi_env env, size_t argc, napi_value *argv, std::string &errMsg);
+
+    // Checks argv[index] exists and is not null/undefined. Fills errMsg on failure.
+    static bool CheckRequiredParam(napi_env env, size_t argc, napi_value *argv, size_t index, std::string &errMsg);
+
     static int32_t GetResourceObject(napi_env env, std::shared_ptr<ResourceManager::Resource> &resourcePtr,
-        napi_value &value);
+        napi_value &value, std::string &errMsg);
 
     static bool GetHapResourceManager(const ResMgrDataContext* dataContext,
         std::shared_ptr<ResourceManager> &resMgr, uint32_t &resId);
 
     static RState GetIncludeSystem(napi_env env, napi_value value, bool &includeSystem);
 
-    static RState GetConfigObject(napi_env env, napi_value object, std::unique_ptr<ResMgrDataContext> &dataContext);
+    static RState GetConfigObject(napi_env env, napi_value object, std::unique_ptr<ResMgrDataContext> &dataContext,
+        std::string &errMsg);
 
 private:
 
@@ -81,10 +104,10 @@ private:
     static std::string FindErrMsg(int32_t errCode);
 
     static bool GetResourceObjectId(napi_env env, std::shared_ptr<ResourceManager::Resource> &resourcePtr,
-        napi_value &value);
+        napi_value &value, std::string &errMsg);
 
     static bool GetResourceObjectName(napi_env env, std::shared_ptr<ResourceManager::Resource> &resourcePtr,
-        napi_value &value, int32_t type);
+        napi_value &value, int32_t type, std::string &errMsg);
 
     static std::string GetLocale(std::unique_ptr<ResConfig> &cfg);
 
@@ -93,9 +116,16 @@ private:
     static bool SetIntProperty(napi_env env, ResMgrDataContext& context,
         napi_value &object, const std::string &property, const int &value);
 
-    static bool GetEnumParamOfConfig(napi_env env, std::shared_ptr<ResConfig> configPtr, napi_value &object);
+    static bool GetEnumParamOfConfig(napi_env env, std::shared_ptr<ResConfig> configPtr, napi_value &object,
+        std::string &errMsg);
 
-    static bool GetLocaleOfConfig(napi_env env, std::shared_ptr<ResConfig> configPtr, napi_value &object);
+    static void SetEnumConfigValue(std::shared_ptr<ResConfig> configPtr, const std::string &property, int value);
+
+    static bool GetLocaleOfConfig(napi_env env, std::shared_ptr<ResConfig> configPtr, napi_value &object,
+        std::string &errMsg);
+
+    static bool ReadLocaleString(napi_env env, napi_value locale, napi_valuetype localeType,
+        std::shared_ptr<ResConfig> configPtr, std::string &errMsg);
 };
 } // namespace Resource
 } // namespace Global

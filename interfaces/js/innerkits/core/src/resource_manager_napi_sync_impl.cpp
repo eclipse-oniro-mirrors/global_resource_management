@@ -23,10 +23,12 @@
 #include "drawable_descriptor/js_drawable_descriptor.h"
 #include "resource_manager_napi_utils.h"
 #include "resource_manager_addon.h"
+#include "napi_type_utils.h"
 
 namespace OHOS {
 namespace Global {
 namespace Resource {
+using namespace ParamErrorMsg;
 using namespace std::placeholders;
 constexpr int ARRAY_SUBCRIPTOR_ZERO = 0;
 constexpr int ARRAY_SUBCRIPTOR_ONE = 1;
@@ -131,7 +133,7 @@ napi_value ResourceManagerNapiSyncImpl::GetResource(napi_env env, napi_callback_
 }
 
 int32_t ResourceManagerNapiSyncImpl::InitPathAddon(napi_env env, napi_callback_info info,
-    std::unique_ptr<ResMgrDataContext> &dataContext)
+    std::unique_ptr<ResMgrDataContext> &dataContext, std::string &errMsg)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
     dataContext->addon_ = ResMgrDataContext::GetResourceManagerAddon(env, info);
@@ -139,11 +141,15 @@ int32_t ResourceManagerNapiSyncImpl::InitPathAddon(napi_env env, napi_callback_i
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get addon in InitPathAddon");
         return NOT_FOUND;
     }
-    if (ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        dataContext->path_ = ResourceManagerNapiUtils::GetResNameOrPath(env, argc, argv);
-    } else {
+    if (!ResourceManagerNapiUtils::CheckRequiredParam(env, argc, argv, ARRAY_SUBCRIPTOR_ZERO, errMsg)) {
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
+    napi_valuetype valueType = ResourceManagerNapiUtils::GetType(env, argv[ARRAY_SUBCRIPTOR_ZERO]);
+    if (valueType != napi_string) {
+        errMsg = BuildParamTypeError(ARRAY_SUBCRIPTOR_ZERO, TYPE_STRING, NapiTypeToString(valueType));
+        return ERROR_CODE_INVALID_INPUT_PARAMETER;
+    }
+    dataContext->path_ = ResourceManagerNapiUtils::GetResNameOrPath(env, argc, argv);
     return SUCCESS;
 }
 
@@ -153,10 +159,11 @@ napi_value ResourceManagerNapiSyncImpl::GetRawFileListSync(napi_env env, napi_ca
 
     std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
 
-    int32_t ret = InitPathAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t ret = InitPathAddon(env, info, dataContext, errMsg);
     if (ret != RState::SUCCESS) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to init para in GetRawFileListSync by rawfile");
-        ResourceManagerNapiUtils::NapiThrow(env, ret);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, ret);
         return nullptr;
     }
 
@@ -182,10 +189,11 @@ napi_value ResourceManagerNapiSyncImpl::GetRawFileContentSync(napi_env env, napi
 
     std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
 
-    int32_t ret = InitPathAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t ret = InitPathAddon(env, info, dataContext, errMsg);
     if (ret != RState::SUCCESS) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to init para in GetRawFileContentSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ret);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, ret);
         return nullptr;
     }
 
@@ -206,10 +214,11 @@ napi_value ResourceManagerNapiSyncImpl::GetRawFdSync(napi_env env, napi_callback
 
     std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
 
-    int32_t ret = InitPathAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t ret = InitPathAddon(env, info, dataContext, errMsg);
     if (ret != RState::SUCCESS) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to init para in GetRawFdSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ret);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, ret);
         return nullptr;
     }
 
@@ -229,10 +238,11 @@ napi_value ResourceManagerNapiSyncImpl::CloseRawFdSync(napi_env env, napi_callba
 
     std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
 
-    int32_t ret = InitPathAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t ret = InitPathAddon(env, info, dataContext, errMsg);
     if (ret != RState::SUCCESS) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to init para in CloseRawFdSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ret);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, ret);
         return nullptr;
     }
 
@@ -301,7 +311,7 @@ bool ResourceManagerNapiSyncImpl::InitNapiParameters(napi_env env, napi_callback
 }
 
 int32_t ResourceManagerNapiSyncImpl::InitIdResourceAddon(napi_env env, napi_callback_info info,
-    std::unique_ptr<ResMgrDataContext> &dataContext)
+    std::unique_ptr<ResMgrDataContext> &dataContext, std::string &errMsg)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
     dataContext->addon_ = ResMgrDataContext::GetResourceManagerAddon(env, info);
@@ -309,14 +319,20 @@ int32_t ResourceManagerNapiSyncImpl::InitIdResourceAddon(napi_env env, napi_call
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get addon in InitIdResourceAddon");
         return NOT_FOUND;
     }
-    if (ResourceManagerNapiUtils::IsNapiNumber(env, info)) {
+    if (!ResourceManagerNapiUtils::CheckRequiredParam(env, argc, argv, ARRAY_SUBCRIPTOR_ZERO, errMsg)) {
+        return ERROR_CODE_INVALID_INPUT_PARAMETER;
+    }
+    napi_valuetype valueType = ResourceManagerNapiUtils::GetType(env, argv[ARRAY_SUBCRIPTOR_ZERO]);
+    if (valueType == napi_number) {
         dataContext->resId_ = ResourceManagerNapiUtils::GetResId(env, argc, argv);
-    } else if (ResourceManagerNapiUtils::IsNapiObject(env, info)) {
+    } else if (valueType == napi_object) {
         auto resourcePtr = std::make_shared<ResourceManager::Resource>();
-        int32_t retCode = ResourceManagerNapiUtils::GetResourceObject(env, resourcePtr, argv[ARRAY_SUBCRIPTOR_ZERO]);
+        int32_t retCode = ResourceManagerNapiUtils::GetResourceObject(env, resourcePtr, argv[ARRAY_SUBCRIPTOR_ZERO],
+            errMsg);
         dataContext->resource_ = resourcePtr;
         return retCode;
     } else {
+        errMsg = BuildParamTypeError(ARRAY_SUBCRIPTOR_ZERO, TYPE_NUMBER_OR_RESOURCE, NapiTypeToString(valueType));
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
     return SUCCESS;
@@ -355,10 +371,11 @@ napi_value ResourceManagerNapiSyncImpl::GetStringSync(napi_env env, napi_callbac
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = InitIdResourceAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = InitIdResourceAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetStringSync", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -399,10 +416,11 @@ napi_value ResourceManagerNapiSyncImpl::GetSymbol(napi_env env, napi_callback_in
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = InitIdResourceAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = InitIdResourceAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetSymbol", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -444,10 +462,11 @@ napi_value ResourceManagerNapiSyncImpl::GetColorSync(napi_env env, napi_callback
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = InitIdResourceAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = InitIdResourceAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetColorSync", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -488,10 +507,11 @@ napi_value ResourceManagerNapiSyncImpl::GetNumber(napi_env env, napi_callback_in
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = InitIdResourceAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = InitIdResourceAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetNumber", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -533,10 +553,11 @@ napi_value ResourceManagerNapiSyncImpl::GetBoolean(napi_env env, napi_callback_i
 
     std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
 
-    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetBoolean", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -574,15 +595,17 @@ napi_value ResourceManagerNapiSyncImpl::GetMediaContentBase64Sync(napi_env env, 
 
     std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
 
-    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetMediaContentBase64Sync", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
     // density optional parameters
     if (ResourceManagerNapiUtils::GetDataType(env, argv[ARRAY_SUBCRIPTOR_ONE], dataContext->density_) != SUCCESS) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     state = ProcesstMediaContentBase64Resource(env, info, dataContext);
@@ -620,15 +643,17 @@ napi_value ResourceManagerNapiSyncImpl::GetMediaContentSync(napi_env env, napi_c
 
     std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
 
-    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetMediaContentSync", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
     // density optional parameters
     if (ResourceManagerNapiUtils::GetDataType(env, argv[ARRAY_SUBCRIPTOR_ONE], dataContext->density_) != SUCCESS) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     state = ProcessMediaContentResource(env, info, dataContext);
@@ -667,24 +692,30 @@ int32_t ResourceManagerNapiSyncImpl::ProcessPluralStringValueResource(napi_env e
 napi_value ResourceManagerNapiSyncImpl::GetPluralStringValueSync(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-
-    std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
-
-    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext);
-    if (state != RState::SUCCESS) {
-        dataContext->SetErrorMsg("Failed to init para in GetPluralStringValueSync", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+    if (argc < PARAMS_NUM_TWO) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, BuildParamCountError(PARAMS_NUM_TWO, argc));
         return nullptr;
     }
 
+    std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
+
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext, errMsg);
+    if (state != RState::SUCCESS) {
+        dataContext->SetErrorMsg("Failed to init para in GetPluralStringValueSync", true);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
+        return nullptr;
+    }
     if (ResourceManagerNapiUtils::GetType(env, argv[ARRAY_SUBCRIPTOR_ONE]) != napi_number) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Parameter type is not napi_number in GetPluralStringValueSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     if (napi_get_value_int32(env, argv[ARRAY_SUBCRIPTOR_ONE], &dataContext->param_) != napi_ok) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get int value in GetPluralStringValueSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
 
@@ -722,10 +753,11 @@ napi_value ResourceManagerNapiSyncImpl::GetStringArrayValueSync(napi_env env, na
 
     std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
 
-    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetStringArrayValueSync", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -745,11 +777,15 @@ RState ResourceManagerNapiSyncImpl::GetParamsFromArgv(napi_env env, napi_callbac
     GET_PARAMS(env, info, PARAMS_NUM_THREE);
     // density optional parameters
     if (ResourceManagerNapiUtils::GetDataType(env, argv[ARRAY_SUBCRIPTOR_ONE], dataContext->density_) != SUCCESS) {
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
 
     // data type optional parameters
     if (ResourceManagerNapiUtils::GetDataType(env, argv[ARRAY_SUBCRIPTOR_TWO], dataContext->iconType_) != SUCCESS) {
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_TWO, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_TWO]);
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
     return SUCCESS;
@@ -762,15 +798,15 @@ napi_value ResourceManagerNapiSyncImpl::GetDrawableDescriptor(napi_env env, napi
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t ret = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t ret = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext, errMsg);
     if (ret != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetDrawableDescriptor", true);
-        ResourceManagerNapiUtils::NapiThrow(env, ret);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, ret);
         return nullptr;
     }
 
     if (GetParamsFromArgv(env, info, dataContext) != SUCCESS) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
         return nullptr;
     }
 
@@ -802,7 +838,7 @@ napi_value ResourceManagerNapiSyncImpl::GetDrawableDescriptor(napi_env env, napi
 }
 
 int32_t ResourceManagerNapiSyncImpl::InitNameAddon(napi_env env, napi_callback_info info,
-    std::unique_ptr<ResMgrDataContext> &dataContext)
+    std::unique_ptr<ResMgrDataContext> &dataContext, std::string &errMsg)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
     dataContext->addon_ = ResMgrDataContext::GetResourceManagerAddon(env, info);
@@ -810,11 +846,15 @@ int32_t ResourceManagerNapiSyncImpl::InitNameAddon(napi_env env, napi_callback_i
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get addon in InitNameAddon");
         return NOT_FOUND;
     }
-    if (ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        dataContext->resName_ = ResourceManagerNapiUtils::GetResNameOrPath(env, argc, argv);
-    } else {
+    if (!ResourceManagerNapiUtils::CheckRequiredParam(env, argc, argv, ARRAY_SUBCRIPTOR_ZERO, errMsg)) {
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
+    napi_valuetype valueType = ResourceManagerNapiUtils::GetType(env, argv[ARRAY_SUBCRIPTOR_ZERO]);
+    if (valueType != napi_string) {
+        errMsg = BuildParamTypeError(ARRAY_SUBCRIPTOR_ZERO, TYPE_STRING, NapiTypeToString(valueType));
+        return ERROR_CODE_INVALID_INPUT_PARAMETER;
+    }
+    dataContext->resName_ = ResourceManagerNapiUtils::GetResNameOrPath(env, argc, argv);
     return SUCCESS;
 }
 
@@ -839,10 +879,11 @@ napi_value ResourceManagerNapiSyncImpl::GetStringByNameSync(napi_env env, napi_c
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetStringByNameSync", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -872,10 +913,11 @@ napi_value ResourceManagerNapiSyncImpl::GetSymbolByName(napi_env env, napi_callb
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetSymbolByName", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -906,10 +948,11 @@ napi_value ResourceManagerNapiSyncImpl::GetColorByNameSync(napi_env env, napi_ca
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetColorByNameSync", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -944,10 +987,11 @@ napi_value ResourceManagerNapiSyncImpl::GetNumberByName(napi_env env, napi_callb
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetNumberByName", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -969,10 +1013,11 @@ napi_value ResourceManagerNapiSyncImpl::GetBooleanByName(napi_env env, napi_call
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t ret = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t ret = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (ret != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetBooleanByName", false);
-        ResourceManagerNapiUtils::NapiThrow(env, ret);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, ret);
         return nullptr;
     }
 
@@ -1005,8 +1050,9 @@ napi_value ResourceManagerNapiSyncImpl::ProcessThemeIcon(napi_env env, std::uniq
 napi_value ResourceManagerNapiSyncImpl::GetDrawableDescriptorByName(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_THREE);
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     auto dataContext = std::make_unique<ResMgrDataContext>();
@@ -1015,7 +1061,6 @@ napi_value ResourceManagerNapiSyncImpl::GetDrawableDescriptorByName(napi_env env
     }
 
     if (GetParamsFromArgv(env, info, dataContext) != SUCCESS) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
         return nullptr;
     }
 
@@ -1068,8 +1113,9 @@ std::shared_ptr<ResourceManager> GetNativeResoruceManager(napi_env env, napi_cal
 napi_value ResourceManagerNapiSyncImpl::AddResource(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     auto dataContext = std::make_unique<ResMgrDataContext>();
@@ -1093,8 +1139,9 @@ napi_value ResourceManagerNapiSyncImpl::AddResource(napi_env env, napi_callback_
 napi_value ResourceManagerNapiSyncImpl::RemoveResource(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    std::string errMsg;
+    if (!ResourceManagerNapiUtils::CheckStringParam(env, argc, argv, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg);
         return nullptr;
     }
     auto dataContext = std::make_unique<ResMgrDataContext>();
@@ -1130,29 +1177,31 @@ int32_t ResourceManagerNapiSyncImpl::ProcessPluralStrResourceByName(napi_env env
 napi_value ResourceManagerNapiSyncImpl::GetPluralStringByNameSync(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    if (argc < PARAMS_NUM_TWO) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, BuildParamCountError(PARAMS_NUM_TWO, argc));
         return nullptr;
     }
     auto dataContext = std::make_unique<ResMgrDataContext>();
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetPluralStringByNameSync", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
-
     if (ResourceManagerNapiUtils::GetType(env, argv[ARRAY_SUBCRIPTOR_ONE]) != napi_number) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Parameter type is not napi_number in GetPluralStringByNameSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     if (napi_get_value_int32(env, argv[ARRAY_SUBCRIPTOR_ONE], &dataContext->param_) != napi_ok) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get int value in GetPluralStringByNameSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
 
@@ -1177,24 +1226,22 @@ int32_t ResourceManagerNapiSyncImpl::ProcessMediaBase64ResourceByName(napi_env e
 napi_value ResourceManagerNapiSyncImpl::GetMediaBase64ByNameSync(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
-        return nullptr;
-    }
     auto dataContext = std::make_unique<ResMgrDataContext>();
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetMediaBase64ByNameSync", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
     // density optional parameters
     if (ResourceManagerNapiUtils::GetDataType(env, argv[ARRAY_SUBCRIPTOR_ONE], dataContext->density_) != SUCCESS) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
 
@@ -1219,24 +1266,22 @@ int32_t ResourceManagerNapiSyncImpl::ProcessMediaResourceByName(napi_env env, na
 napi_value ResourceManagerNapiSyncImpl::GetMediaByNameSync(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
-        return nullptr;
-    }
     auto dataContext = std::make_unique<ResMgrDataContext>();
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetMediaByNameSync", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
     // density optional parameters
     if (ResourceManagerNapiUtils::GetDataType(env, argv[ARRAY_SUBCRIPTOR_ONE], dataContext->density_) != SUCCESS) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
 
@@ -1261,18 +1306,15 @@ int32_t ResourceManagerNapiSyncImpl::ProcessStringArrayResourceByName(napi_env e
 napi_value ResourceManagerNapiSyncImpl::GetStringArrayByNameSync(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
-        return nullptr;
-    }
     auto dataContext = std::make_unique<ResMgrDataContext>();
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetStringArrayByNameSync", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -1329,7 +1371,8 @@ napi_value ResourceManagerNapiSyncImpl::GetLocales(napi_env env, napi_callback_i
     // includeSystem optional parameters
     if (ResourceManagerNapiUtils::GetIncludeSystem(env, argv[ARRAY_SUBCRIPTOR_ZERO],
         dataContext->bValue_) != SUCCESS) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ZERO, TYPE_BOOLEAN,
+            argv[ARRAY_SUBCRIPTOR_ZERO]);
         return nullptr;
     }
     dataContext->addon_->GetResMgr()->GetLocales(dataContext->arrayValue_, dataContext->bValue_);
@@ -1343,10 +1386,11 @@ napi_value ResourceManagerNapiSyncImpl::IsRawDir(napi_env env, napi_callback_inf
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t ret = InitPathAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t ret = InitPathAddon(env, info, dataContext, errMsg);
     if (ret != RState::SUCCESS) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to init para in IsRawDir");
-        ResourceManagerNapiUtils::NapiThrow(env, ret);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, ret);
         return nullptr;
     }
 
@@ -1366,10 +1410,11 @@ napi_value ResourceManagerNapiSyncImpl::GetOverrideResourceManager(napi_env env,
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = getAddonAndConfig(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = getAddonAndConfig(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to get param in GetOverrideResourceManager", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
@@ -1383,7 +1428,8 @@ napi_value ResourceManagerNapiSyncImpl::GetOverrideResourceManager(napi_env env,
         dataContext->overrideResConfig_);
     if (overrideResMgr == nullptr) {
         dataContext->SetErrorMsg("GetOverrideResourceManager, overrideResMgr is null", false);
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamError(env,
+            BuildInternalError("Failed to create override resource manager"));
         return nullptr;
     }
 
@@ -1391,15 +1437,17 @@ napi_value ResourceManagerNapiSyncImpl::GetOverrideResourceManager(napi_env env,
 }
 
 RState ResourceManagerNapiSyncImpl::getAddonAndConfig(napi_env env, napi_callback_info info,
-    std::unique_ptr<ResMgrDataContext> &dataContext)
+    std::unique_ptr<ResMgrDataContext> &dataContext, std::string &errMsg)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
     dataContext->addon_ = ResMgrDataContext::GetResourceManagerAddon(env, info);
     if (dataContext->addon_ == nullptr) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "getAddonAndConfig failed to get addon");
+        errMsg = BuildInternalError("Failed to get resource manager addon");
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
-    if (ResourceManagerNapiUtils::GetConfigObject(env, argv[ARRAY_SUBCRIPTOR_ZERO], dataContext) != SUCCESS) {
+    if (ResourceManagerNapiUtils::GetConfigObject(env, argv[ARRAY_SUBCRIPTOR_ZERO], dataContext,
+        errMsg) != SUCCESS) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "getAddonAndConfig failed to get resConfig");
         return ERROR_CODE_INVALID_INPUT_PARAMETER;
     }
@@ -1426,16 +1474,17 @@ napi_value ResourceManagerNapiSyncImpl::UpdateOverrideConfiguration(napi_env env
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = getAddonAndConfig(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = getAddonAndConfig(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
-        dataContext->SetErrorMsg("Failed to get param in GetOverrideResourceManager", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        dataContext->SetErrorMsg("Failed to get param in UpdateOverrideConfiguration", false);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
 
     if (!dataContext->overrideResConfig_) {
-        dataContext->SetErrorMsg("Failed to get param in GetOverrideResourceManager", false);
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        dataContext->SetErrorMsg("Failed to get param in UpdateOverrideConfiguration", false);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, BuildParamRequiredError(ARRAY_SUBCRIPTOR_ZERO));
         return nullptr;
     }
 
@@ -1448,7 +1497,8 @@ napi_value ResourceManagerNapiSyncImpl::UpdateOverrideConfiguration(napi_env env
     state = resMgr->UpdateOverrideResConfig(*dataContext->overrideResConfig_);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("UpdateOverrideConfiguration failed due to invalid config", false);
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamError(env,
+            BuildInternalError("Failed to update override configuration"));
         return nullptr;
     }
     return nullptr;
@@ -1500,25 +1550,31 @@ int32_t ResourceManagerNapiSyncImpl::ProcessPluralStringResource(napi_env env, n
 napi_value ResourceManagerNapiSyncImpl::GetIntPluralStringValueSync(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-
-    std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
-
-    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext);
-    if (state != RState::SUCCESS) {
-        dataContext->SetErrorMsg("Failed to init para in GetIntPluralStringValueSync", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+    if (argc < PARAMS_NUM_TWO) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, BuildParamCountError(PARAMS_NUM_TWO, argc));
         return nullptr;
     }
 
+    std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
+
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext, errMsg);
+    if (state != RState::SUCCESS) {
+        dataContext->SetErrorMsg("Failed to init para in GetIntPluralStringValueSync", true);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
+        return nullptr;
+    }
     if (ResourceManagerNapiUtils::GetType(env, argv[ARRAY_SUBCRIPTOR_ONE]) != napi_number) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Parameter type is not napi_number in GetIntPluralStringValueSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     double num =  0;
     if (napi_get_value_double(env, argv[ARRAY_SUBCRIPTOR_ONE], &num) != napi_ok) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get double value in GetIntPluralStringValueSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     if (num > INT_MAX) {
@@ -1541,25 +1597,31 @@ napi_value ResourceManagerNapiSyncImpl::GetIntPluralStringValueSync(napi_env env
 napi_value ResourceManagerNapiSyncImpl::GetDoublePluralStringValueSync(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-
-    std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
-
-    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext);
-    if (state != RState::SUCCESS) {
-        dataContext->SetErrorMsg("Failed to init para in GetDoublePluralStringValueSync", true);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+    if (argc < PARAMS_NUM_TWO) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, BuildParamCountError(PARAMS_NUM_TWO, argc));
         return nullptr;
     }
 
+    std::unique_ptr<ResMgrDataContext> dataContext = std::make_unique<ResMgrDataContext>();
+
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitIdResourceAddon(env, info, dataContext, errMsg);
+    if (state != RState::SUCCESS) {
+        dataContext->SetErrorMsg("Failed to init para in GetDoublePluralStringValueSync", true);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
+        return nullptr;
+    }
     if (ResourceManagerNapiUtils::GetType(env, argv[ARRAY_SUBCRIPTOR_ONE]) != napi_number) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Parameter type is not napi_number in GetDoublePluralStringValueSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     double num =  0;
     if (napi_get_value_double(env, argv[ARRAY_SUBCRIPTOR_ONE], &num) != napi_ok) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get double value in GetDoublePluralStringValueSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     dataContext->quantity_ = { false, 0, num };
@@ -1590,30 +1652,32 @@ int32_t ResourceManagerNapiSyncImpl::ProcessPluralStringResourceByName(napi_env 
 napi_value ResourceManagerNapiSyncImpl::GetIntPluralStringByNameSync(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    if (argc < PARAMS_NUM_TWO) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, BuildParamCountError(PARAMS_NUM_TWO, argc));
         return nullptr;
     }
     auto dataContext = std::make_unique<ResMgrDataContext>();
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetIntPluralStringByNameSync", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
-
     if (ResourceManagerNapiUtils::GetType(env, argv[ARRAY_SUBCRIPTOR_ONE]) != napi_number) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Parameter type is not napi_number in GetIntPluralStringByNameSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     double num =  0;
     if (napi_get_value_double(env, argv[ARRAY_SUBCRIPTOR_ONE], &num) != napi_ok) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get double value in GetIntPluralStringByNameSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     if (num > INT_MAX) {
@@ -1636,30 +1700,32 @@ napi_value ResourceManagerNapiSyncImpl::GetIntPluralStringByNameSync(napi_env en
 napi_value ResourceManagerNapiSyncImpl::GetDoublePluralStringByNameSync(napi_env env, napi_callback_info info)
 {
     GET_PARAMS(env, info, PARAMS_NUM_TWO);
-    if (!ResourceManagerNapiUtils::IsNapiString(env, info)) {
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+    if (argc < PARAMS_NUM_TWO) {
+        ResourceManagerNapiUtils::NapiThrowParamError(env, BuildParamCountError(PARAMS_NUM_TWO, argc));
         return nullptr;
     }
     auto dataContext = std::make_unique<ResMgrDataContext>();
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext);
+    std::string errMsg;
+    int32_t state = ResourceManagerNapiSyncImpl::InitNameAddon(env, info, dataContext, errMsg);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to init para in GetDoublePluralStringByNameSync", false);
-        ResourceManagerNapiUtils::NapiThrow(env, state);
+        ResourceManagerNapiUtils::NapiThrowParamError(env, errMsg, state);
         return nullptr;
     }
-
     if (ResourceManagerNapiUtils::GetType(env, argv[ARRAY_SUBCRIPTOR_ONE]) != napi_number) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Parameter type is not napi_number in GetDoublePluralStringByNameSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     double num = 0.0;
     if (napi_get_value_double(env, argv[ARRAY_SUBCRIPTOR_ONE], &num) != napi_ok) {
         RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get double value in GetDoublePluralStringByNameSync");
-        ResourceManagerNapiUtils::NapiThrow(env, ERROR_CODE_INVALID_INPUT_PARAMETER);
+        ResourceManagerNapiUtils::NapiThrowParamTypeError(env, ARRAY_SUBCRIPTOR_ONE, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ONE]);
         return nullptr;
     }
     dataContext->quantity_ = { false, 0, num };
@@ -1682,19 +1748,30 @@ napi_value ResourceManagerNapiSyncImpl::GetResName(napi_env env, napi_callback_i
     if (dataContext == nullptr) {
         return nullptr;
     }
-    int32_t state = InitIdResourceAddon(env, info, dataContext);
-    if (state != RState::SUCCESS) {
-        dataContext->SetErrorMsg("Failed to init para in GetResName", true);
-        ResourceManagerNapiUtils::NapiThrowBusinessError(env, state);
+    dataContext->addon_ = ResMgrDataContext::GetResourceManagerAddon(env, info);
+    if (dataContext->addon_ == nullptr) {
+        RESMGR_HILOGE(RESMGR_JS_TAG, "Failed to get addon in GetResName");
         return nullptr;
     }
+    std::string errMsg;
+    if (!ResourceManagerNapiUtils::CheckRequiredParam(env, argc, argv, ARRAY_SUBCRIPTOR_ZERO, errMsg)) {
+        ResourceManagerNapiUtils::NapiThrowParamErrorBE(env, errMsg);
+        return nullptr;
+    }
+    napi_valuetype valueType = ResourceManagerNapiUtils::GetType(env, argv[ARRAY_SUBCRIPTOR_ZERO]);
+    if (valueType != napi_number) {
+        ResourceManagerNapiUtils::NapiThrowParamTypeErrorBE(env, ARRAY_SUBCRIPTOR_ZERO, TYPE_NUMBER,
+            argv[ARRAY_SUBCRIPTOR_ZERO]);
+        return nullptr;
+    }
+    dataContext->resId_ = ResourceManagerNapiUtils::GetResId(env, argc, argv);
     auto resMgr = dataContext->addon_->GetResMgr();
     if (resMgr == nullptr) {
         dataContext->SetErrorMsg("Failed to get resMgr in GetResName", true);
         ResourceManagerNapiUtils::NapiThrowBusinessError(env, ERROR_CODE_RES_NOT_FOUND_BY_ID, dataContext->resId_);
         return nullptr;
     }
-    state = resMgr->GetResName(dataContext->resId_, dataContext->value_);
+    int32_t state = resMgr->GetResName(dataContext->resId_, dataContext->value_);
     if (state != RState::SUCCESS) {
         dataContext->SetErrorMsg("Failed to GetResName", true);
         ResourceManagerNapiUtils::NapiThrowBusinessError(env, state, dataContext->resId_);

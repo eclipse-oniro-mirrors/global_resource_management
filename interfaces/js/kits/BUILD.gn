@@ -112,6 +112,7 @@ ohos_shared_library("sendableresourcemanager") {
   include_dirs = [
     "../../inner_api/include",
     "../../../frameworks/resmgr/include",
+    "../common",
   ]
 
   sources = [ "src/sendable_resource_manager_napi.cpp" ]
@@ -146,6 +147,7 @@ ohos_shared_library("sendableresourcemanager_preview") {
     include_dirs = [
       "../../inner_api/include",
       "../../../frameworks/resmgr/include",
+      "../common",
     ]
 
     sources = [ "src/sendable_resource_manager_napi.cpp" ]

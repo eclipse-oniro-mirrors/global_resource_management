@@ -81,9 +81,10 @@ ohos_shared_library("resmgr_napi_core") {
     external_deps += [ "icu:shared_icuuc" ]
   }
 
+  include_dirs = [ "../../common" ]
   if (resource_management_api_metrics) {
     defines += [ "SUPPORT_API_METRICS" ]
-    include_dirs = [ "../../../../dfx/api_metrics" ]
+    include_dirs += [ "../../../../dfx/api_metrics" ]
     sources += [ "../../../../dfx/api_metrics/api_metrics_reporter.cpp" ]
     external_deps += [ "api_metrics:histogrammanager" ]
   }
@@ -118,6 +119,8 @@ ohos_shared_library("resmgr_napi_core_preview_inner") {
     ]
 
     sources = resmgr_napi_core_source
+
+    include_dirs = [ "../../common" ]
 
     public_configs = [
       ":resmgr_napi_core_public_config",

@@ -117,13 +117,13 @@ private:
     static napi_value GetResName(napi_env env, napi_callback_info info);
 
     static int32_t InitIdResourceAddon(napi_env env, napi_callback_info info,
-        std::unique_ptr<ResMgrDataContext> &dataContext);
+        std::unique_ptr<ResMgrDataContext> &dataContext, std::string &errMsg);
 
     static int32_t InitNameAddon(napi_env env, napi_callback_info info,
-        std::unique_ptr<ResMgrDataContext> &dataContext);
+        std::unique_ptr<ResMgrDataContext> &dataContext, std::string &errMsg);
 
     static int32_t InitPathAddon(napi_env env, napi_callback_info info,
-        std::unique_ptr<ResMgrDataContext> &dataContext);
+        std::unique_ptr<ResMgrDataContext> &dataContext, std::string &errMsg);
 
     static bool InitNapiParameters(napi_env env, napi_callback_info info,
         std::vector<std::tuple<ResourceManager::NapiValueType, std::string>> &jsParams);
@@ -190,7 +190,7 @@ private:
         std::pair<std::unique_ptr<uint8_t[]>, size_t> &backgroundInfo, std::string &themeMask);
 
     static RState getAddonAndConfig(napi_env env, napi_callback_info info,
-        std::unique_ptr<ResMgrDataContext> &dataContext);
+        std::unique_ptr<ResMgrDataContext> &dataContext, std::string &errMsg);
 
     static int32_t ProcessPluralStringResource(napi_env env, napi_callback_info info,
         std::unique_ptr<ResMgrDataContext> &dataContext);
