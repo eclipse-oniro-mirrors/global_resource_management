@@ -71,7 +71,12 @@ RetDataI64 CJ_GetSystemResMgr()
 {
     RetDataI64 ret = { .code = SUCCESS_CODE, .data = -1 };
     auto resMgr = FFIData::Create<ResourceManagerImpl>();
+    if (!resMgr) {
+        ret.code = ERROR_CODE_SYSTEM_RES_MANAGER_GET_FAILED;
+        return ret;
+    }
     if (resMgr->IsEmpty()) {
+        FFIData::Release(resMgr->GetID());
         ret.code = ERROR_CODE_SYSTEM_RES_MANAGER_GET_FAILED;
         return ret;
     }
