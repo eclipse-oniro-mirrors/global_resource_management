@@ -16,13 +16,25 @@ import("//build/config/features.gni")
 import("//build/test.gni")
 module_output_path = "resource_management/resmgr"
 
+config("no_lto") {
+  cflags = [ "-fno-lto" ]
+  cflags_cc = [ "-fno-lto" ]
+  ldflags = [ "-fno-lto" ]
+}
+
 ##############################fuzztest##########################################
 ohos_fuzztest("ResmgrFuzzTest") {
   module_out_path = module_output_path
 
   fuzz_config_file = "../resmgr_fuzzer"
+  resource_config_file = "ohos_test.xml"
 
-  include_dirs = [ "../../../interfaces/inner_api/include" ]
+  include_dirs = [
+    "../../../frameworks/resmgr/include",
+    "../../../interfaces/inner_api/include",
+    "../../../interfaces/native/resource/include",
+    "../common",
+  ]
 
   cflags = [
     "-g",
@@ -30,14 +42,28 @@ ohos_fuzztest("ResmgrFuzzTest") {
     "-Wno-unused-variable",
     "-fno-omit-frame-pointer",
   ]
-  sources = [ "resmgr_fuzzer.cpp" ]
+  configs = [ ":no_lto" ]
+
+  sources = [
+    "../common/index_fuzz_util.cpp",
+    "resmgr_fuzzer.cpp",
+  ]
 
   deps = [
     "../../../frameworks/resmgr:global_resmgr",
+    "../../../frameworks/resmgr:librawfile",
+    "../../../frameworks/resmgr:ohresmgr",
   ]
 
   external_deps = [
+    "ability_base:extractortool",
+    "ace_engine:ace_ndk",
     "bounds_checking_function:libsec_shared",
+    "cJSON:cjson",
+    "hilog:libhilog",
+    "icu:shared_icui18n",
     "icu:shared_icuuc",
+    "napi:ace_napi",
+    "zlib:shared_libz",
   ]
 }
