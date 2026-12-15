@@ -45,7 +45,8 @@ ResourceManagerImpl::ResourceManagerImpl(OHOS::AbilityRuntime::Context* context)
 
 ResourceManagerImpl::ResourceManagerImpl()
 {
-    std::shared_ptr<Global::Resource::ResourceManager> resMgr(Global::Resource::GetSystemResourceManager());
+    std::shared_ptr<Global::Resource::ResourceManager> resMgr(Global::Resource::GetSystemResourceManager(),
+        [](Global::Resource::ResourceManager *) {});
     resMgr_ = resMgr;
     context_ = nullptr;
     bundleName_ = "";
@@ -433,24 +434,44 @@ bool ResourceManagerImpl::GetHapResourceManager(Global::Resource::ResourceManage
     std::shared_ptr<Global::Resource::ResourceManager> &resMgr, uint32_t &resId)
 {
     resId = resource.id;
-    if (isSystem_) {
+    if (isSystem_ || isOverride_) {
         resMgr = resMgr_;
-        return true;
+        return resMgr != nullptr;
     }
 
-    std::string key(resource.bundleName + "/" + resource.moduleName);
+    if (context_ == nullptr) {
+        LOGE("Invalid context for GetHapResourceManager, bundleName %{public}s", resource.bundleName.c_str());
+        return false;
+    }
+
+    std::string bundleName(resource.bundleName);
+    if (bundleName.empty()) {
+        auto applicationInfo = context_->GetApplicationInfo();
+        if (applicationInfo != nullptr) {
+            bundleName = applicationInfo->name;
+        }
+    }
+
+    std::string key(bundleName + "/" + resource.moduleName);
     std::lock_guard<std::mutex> lock(g_resMapLock);
     auto iter = g_resourceMgr.find(key);
     if (iter != g_resourceMgr.end()) {
-        resMgr = g_resourceMgr[key];
-        return true;
+        resMgr = iter->second;
+        return resMgr != nullptr;
     }
 
-    auto moduleContext = context_->CreateModuleContext(resource.bundleName, resource.moduleName);
+    auto moduleContext = context_->CreateModuleContext(bundleName, resource.moduleName);
     if (moduleContext == nullptr) {
+        LOGE("GetHapResourceManager moduleContext == nullptr, bundleName %{public}s, moduleName %{public}s",
+            bundleName.c_str(), resource.moduleName.c_str());
         return false;
     }
     resMgr = moduleContext->GetResourceManager();
+    if (resMgr == nullptr) {
+        LOGE("GetHapResourceManager resource manager is null, bundleName %{public}s, moduleName %{public}s",
+            bundleName.c_str(), resource.moduleName.c_str());
+        return false;
+    }
     g_resourceMgr[key] = resMgr;
     return true;
 }

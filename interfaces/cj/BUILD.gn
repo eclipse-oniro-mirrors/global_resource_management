@@ -20,42 +20,38 @@ ohos_shared_library("cj_resource_manager_ffi") {
     "../inner_api/include",
   ]
 
-  if (!build_ohos_sdk) {
-    deps = [ "../../frameworks/resmgr:global_resmgr" ]
+  deps = [ "../../frameworks/resmgr:global_resmgr" ]
 
-    external_deps = [
-      "ability_base:configuration",
-      "ability_runtime:app_context",
-      "ability_runtime:ability_connect_callback_stub",
-      "ace_engine:drawable_descriptor",
-      "bounds_checking_function:libsec_shared",
-      "bundle_framework:appexecfwk_base",
-      "bundle_framework:appexecfwk_core_headers",
-      "c_utils:utils",
-      "common_event_service:cesfwk_innerkits",
-      "hilog:libhilog",
-      "hisysevent:libhisysevent",
-      "hitrace:hitrace_meter",
-      "init:libbegetutil",
-      "ipc:ipc_single",
-      "napi:ace_napi",
-      "napi:cj_bind_ffi",
-      "napi:cj_bind_native",
-      "node:node_header_notice",
-    ]
+  external_deps = [
+    "ability_base:configuration",
+    "ability_runtime:app_context",
+    "ability_runtime:ability_connect_callback_stub",
+    "ace_engine:drawable_descriptor",
+    "bounds_checking_function:libsec_shared",
+    "bundle_framework:appexecfwk_base",
+    "bundle_framework:appexecfwk_core_headers",
+    "c_utils:utils",
+    "common_event_service:cesfwk_innerkits",
+    "hilog:libhilog",
+    "hisysevent:libhisysevent",
+    "hitrace:hitrace_meter",
+    "init:libbegetutil",
+    "ipc:ipc_single",
+    "napi:ace_napi",
+    "napi:cj_bind_ffi",
+    "napi:cj_bind_native",
+    "node:node_header_notice",
+  ]
 
-    if (resource_management_support_icu) {
-      external_deps += [ "icu:shared_icuuc" ]
-    }
-
-    sources = [
-      "src/resource_manager_ffi.cpp",
-      "src/resource_manager_impl.cpp",
-      "src/utils.cpp",
-    ]
-  } else {
-    sources = [ "src/resource_manager_mock.cpp" ]
+  if (resource_management_support_icu) {
+    external_deps += [ "icu:shared_icuuc" ]
   }
+
+  sources = [
+    "src/resource_manager_ffi.cpp",
+    "src/resource_manager_impl.cpp",
+    "src/utils.cpp",
+  ]
 
   branch_protector_ret = "pac_ret"
   innerapi_tags = [ "platformsdk" ]

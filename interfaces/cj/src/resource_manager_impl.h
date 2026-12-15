@@ -112,6 +112,10 @@ public:
     std::shared_ptr<Global::Resource::ResourceManager> GetOverrideResMgr(ConfigurationEx &configuration,
         int32_t &errCode) override;
 
+    /**
+     * @brief Get the resource manager of the module specified in the resource.
+     * @post If the return value is true, resMgr is not nullptr.
+     */
     bool GetHapResourceManager(Global::Resource::ResourceManager::Resource resource,
         std::shared_ptr<Global::Resource::ResourceManager> &resMgr, uint32_t &resId);
 
