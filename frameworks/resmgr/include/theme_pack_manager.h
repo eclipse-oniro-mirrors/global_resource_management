@@ -15,11 +15,11 @@
 #ifndef OHOS_THEME_PACK_MANAGER_H
 #define OHOS_THEME_PACK_MANAGER_H
 
-#include <atomic>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "hap_resource.h"
 #include "res_common.h"
@@ -188,7 +188,19 @@ public:
 
     bool UpdateThemeSkin(uint32_t newThemeSkin, int32_t userId);
 
-    bool IsFirstLoadResource();
+    /**
+     * Consume and report the first full theme load decision for a user.
+     *
+     * The first call for a userId inserts it into firstLoadMap_ and returns true; later calls
+     * return false. Returning true does not guarantee that LoadThemeRes is called or succeeds,
+     * and a failed load is not rolled back.
+     *
+     * @param userId the user id whose first-load decision is consumed
+     * @return true when this call consumed the user's first-load decision, else false
+     * @pre none; callable concurrently because firstLoadMap_ is guarded by lockThemeMaps_
+     * @post userId is recorded in firstLoadMap_ when returning true
+     */
+    bool IsFirstLoadResource(int32_t userId);
 
     /**
      * Whether an icon exists in the theme
@@ -235,14 +247,6 @@ public:
      */
     RState GetThemeIconFromCache(const std::string &iconTag, std::unique_ptr<uint8_t[]> &outValue, size_t &len,
         int32_t userId);
-
-    /**
-     * Whether to update theme by the user id
-     *
-     * @param userId the current user id
-     * @return true if update theme by the user id, else not update
-     */
-    bool IsUpdateByUserId(int32_t userId);
 
     void LoadThemeIconRes(const std::string &bundleName, const std::string &moduleName, int32_t userId);
 
@@ -298,6 +302,7 @@ private:
     bool UpdateThemeValue(std::unordered_map<int32_t, uint32_t> &themeMap, uint32_t newValue, int32_t userId,
         const std::string &tag);
     void UpdateBasePath(int32_t userId);
+    // Updates currentUserId_ for transition logging and refreshes basePath; does not decide theme loading.
     void UpdateUserId(int32_t userId);
     std::string BuildFullPath(const std::string &relativePath, int32_t userId) const;
     std::string GetCanonicalBasePath(const std::string &basePath);
@@ -309,10 +314,12 @@ private:
     mutable std::mutex lockBasePath_;
     std::mutex lockUserId_;
     std::unordered_map<int32_t, uint32_t> themeIdMap_;
+    // User ids that have consumed their first full-load decision; insert-only in production.
+    // Guarded by lockThemeMaps_.
+    std::unordered_set<int32_t> firstLoadMap_;
     std::unordered_map<int32_t, uint32_t> themeIconMap_;
     std::unordered_map<int32_t, uint32_t> themeSkinMap_;
     std::unordered_map<int32_t, std::string> basePathMap_;
-    std::atomic<bool> isFirstCreate_{ true };
     int32_t currentUserId_ = 0;
     const bool isLogFlag_ = false;
 };

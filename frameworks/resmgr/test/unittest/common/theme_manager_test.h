@@ -37,7 +37,7 @@ int ThemeManagerTestGetOtherIconsInfoTest002(void);
 int ThemeManagerTestGetOtherIconsInfoTest003(void);
 int ThemeManagerTestGetThemeIconFromCacheTest001(void);
 int ThemeManagerTestGetThemeIconFromCacheTest002(void);
-int ThemeManagerTestIsUpdateByUserIdTest001(void);
+int ThemeManagerTestIsFirstLoadResourceTest001(void);
 int ThemeManagerTestIsSameResourceByUserIdTest001(void);
 int ThemeManagerTestIsSameResourceByUserIdTest002(void);
 int ThemeManagerTestIsSameResourceByUserIdTest003(void);

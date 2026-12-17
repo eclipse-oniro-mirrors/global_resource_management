@@ -82,9 +82,9 @@ std::shared_ptr<ResourceManager> CreateResourceManagerDef(
         return resourceManagerImpl;
     }
     std::shared_ptr<ThemeBundleResource> skinResource;
-    if (themePackManager->IsFirstLoadResource() ||
-        themePackManager->UpdateThemeId(currentId, resourceManagerImpl->userId) ||
-        themePackManager->IsUpdateByUserId(resourceManagerImpl->userId)) {
+    bool firstLoad = themePackManager->IsFirstLoadResource(resourceManagerImpl->userId);
+    bool themeChanged = themePackManager->UpdateThemeId(currentId, resourceManagerImpl->userId);
+    if (firstLoad || themeChanged) {
         RESMGR_HILOGD(RESMGR_TAG, "CreateResourceManagerDef LoadThemeRes");
         skinResource = themePackManager->LoadThemeRes(bundleName, moduleName, resourceManagerImpl->userId);
     }
