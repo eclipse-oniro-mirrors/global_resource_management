@@ -15,6 +15,7 @@
 
 #include "raw_file_manager.h"
 
+#include <cerrno>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -93,28 +94,32 @@ struct RawFile {
 
 NativeResourceManager *OH_ResourceManager_InitNativeResourceManager(napi_env env, napi_value jsResMgr)
 {
-    if (env == nullptr || jsResMgr == nullptr) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "invalid parameter, env or jsResMgr is null");
+    if (env == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "InitNativeResourceManager invalid param: env is null");
+        return nullptr;
+    }
+    if (jsResMgr == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "InitNativeResourceManager invalid param: jsResMgr is null");
         return nullptr;
     }
     napi_valuetype valueType;
     napi_status status = napi_typeof(env, jsResMgr, &valueType);
     if (status != napi_ok) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "Failed to get jsResMgr type");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "InitNativeResourceManager get jsResMgr type failed");
         return nullptr;
     }
     if (valueType != napi_object) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "jsResMgr is not an object");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "InitNativeResourceManager invalid jsResMgr: not an object");
         return nullptr;
     }
     std::shared_ptr<ResourceManagerAddon> *addonPtr = nullptr;
     status = napi_unwrap(env, jsResMgr, reinterpret_cast<void **>(&addonPtr));
     if (status != napi_ok) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "Failed to get native resourcemanager");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "InitNativeResourceManager unwrap native resourcemanager failed");
         return nullptr;
     }
     if (addonPtr == nullptr || *addonPtr == nullptr) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "Failed to unwrap, addon is null");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "InitNativeResourceManager unwrap failed: addon is null");
         return nullptr;
     }
     std::unique_ptr<NativeResourceManager> result = std::make_unique<NativeResourceManager>();
@@ -140,22 +145,14 @@ RawDir *LoadRawDirFromHap(const NativeResourceManager *mgr, const std::string di
     std::unique_ptr<RawDir> result = std::make_unique<RawDir>();
     RState state = mgr->resManager->GetRawFileList(dirName, result->fileNameCache.names);
     if (state != RState::SUCCESS) {
-        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "failed to get RawDir dirName, %{public}s", dirName.c_str());
+        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "OpenRawDir get file list failed: dirName is invalid or not found");
         return nullptr;
     }
     return result.release();
 }
 
-RawDir *OH_ResourceManager_OpenRawDir(const NativeResourceManager *mgr, const char *dirName)
+static RawDir *LoadRawDirFromResourcePaths(const NativeResourceManager *mgr, const char *dirName)
 {
-    std::lock_guard<std::mutex> lock(g_rawDirMutex);
-    if (mgr == nullptr || dirName == nullptr || mgr->resManager == nullptr) {
-        return nullptr;
-    }
-    std::string hapPath;
-    if (IsLoadHap(mgr, hapPath)) {
-        return LoadRawDirFromHap(mgr, dirName);
-    }
     ResourceManagerImpl* impl = static_cast<ResourceManagerImpl *>(mgr->resManager.get());
     std::string tempName = dirName;
     const std::string rawFileDirName = tempName.empty() ? "rawfile" : "rawfile/";
@@ -171,6 +168,7 @@ RawDir *OH_ResourceManager_OpenRawDir(const NativeResourceManager *mgr, const ch
         Utils::CanonicalizePath(currentPath.c_str(), resolvedPath, PATH_MAX);
         std::unique_ptr<DIR, decltype(&closedir)> dir(opendir(resolvedPath), closedir);
         if (dir == nullptr) {
+            RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "OpenRawDir opendir failed, errno=%{public}d", errno);
             continue;
         }
         struct dirent *dirp = readdir(dir.get());
@@ -190,24 +188,50 @@ RawDir *OH_ResourceManager_OpenRawDir(const NativeResourceManager *mgr, const ch
     return result.release();
 }
 
+RawDir *OH_ResourceManager_OpenRawDir(const NativeResourceManager *mgr, const char *dirName)
+{
+    std::lock_guard<std::mutex> lock(g_rawDirMutex);
+    if (mgr == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawDir invalid param: mgr is null");
+        return nullptr;
+    }
+    if (dirName == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawDir invalid param: dirName is null");
+        return nullptr;
+    }
+    if (mgr->resManager == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawDir invalid param: mgr->resManager is null");
+        return nullptr;
+    }
+    std::string hapPath;
+    if (IsLoadHap(mgr, hapPath)) {
+        return LoadRawDirFromHap(mgr, dirName);
+    }
+    return LoadRawDirFromResourcePaths(mgr, dirName);
+}
+
 RawFile *LoadRawFileFromHap(const NativeResourceManager *mgr, const char *fileName, const std::string hapPath)
 {
     size_t len;
     std::unique_ptr<uint8_t[]> tmpBuf;
     RState state = mgr->resManager->GetRawFileFromHap(fileName, len, tmpBuf);
-    if (state != SUCCESS || tmpBuf == nullptr) {
-        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "failed to get rawfile");
+    if (state != SUCCESS) {
+        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "OpenRawFile get rawfile failed: fileName is invalid or not found");
+        return nullptr;
+    }
+    if (tmpBuf == nullptr) {
+        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "OpenRawFile get rawfile failed: buffer is null");
         return nullptr;
     }
     auto result = std::make_unique<RawFile>(fileName);
     result->buffer = tmpBuf.release();
     if (result->buffer == nullptr) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed get file buffer");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile get rawfile failed: buffer is null");
         return nullptr;
     }
     FILE* zipFile = fopen(hapPath.c_str(), "r");
     if (!zipFile) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed open file");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile open hap failed, errno=%{public}d", errno);
         return nullptr;
     }
     result->pf = zipFile;
@@ -219,7 +243,16 @@ RawFile *LoadRawFileFromHap(const NativeResourceManager *mgr, const char *fileNa
 RawFile *OH_ResourceManager_OpenRawFile(const NativeResourceManager *mgr, const char *fileName)
 {
     std::lock_guard<std::mutex> lock(g_rawFileMutex);
-    if (mgr == nullptr || fileName == nullptr || mgr->resManager == nullptr) {
+    if (mgr == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile invalid param: mgr is null");
+        return nullptr;
+    }
+    if (fileName == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile invalid param: fileName is null");
+        return nullptr;
+    }
+    if (mgr->resManager == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile invalid param: mgr->resManager is null");
         return nullptr;
     }
 
@@ -231,17 +264,19 @@ RawFile *OH_ResourceManager_OpenRawFile(const NativeResourceManager *mgr, const 
     std::string filePath;
     RState state = mgr->resManager->GetRawFilePathByName(fileName, filePath);
     if (state != SUCCESS) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile get path failed: fileName is invalid or not found");
         return nullptr;
     }
     auto result = std::make_unique<RawFile>(filePath);
     if (!result->open()) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile open failed, errno=%{public}d", errno);
         return nullptr;
     }
 
     std::fseek(result->pf, 0, SEEK_END);
     long len = ftell(result->pf);
     if (len < 0) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to tell raw file size: %{public}s", fileName);
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to tell raw file size, errno=%{public}d", errno);
         return nullptr;
     }
     result->length = static_cast<int64_t>(len);
@@ -253,6 +288,7 @@ int OH_ResourceManager_GetRawFileCount(RawDir *rawDir)
 {
     std::lock_guard<std::mutex> lock(g_rawDirMutex);
     if (rawDir == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileCount invalid param: rawDir is null");
         return 0;
     }
     return rawDir->fileNameCache.names.size();
@@ -261,11 +297,18 @@ int OH_ResourceManager_GetRawFileCount(RawDir *rawDir)
 const char *OH_ResourceManager_GetRawFileName(RawDir *rawDir, int index)
 {
     std::lock_guard<std::mutex> lock(g_rawDirMutex);
-    if (rawDir == nullptr || index < 0) {
+    if (rawDir == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileName invalid param: rawDir is null");
+        return nullptr;
+    }
+    if (index < 0) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileName invalid param: index=%{public}d < 0", index);
         return nullptr;
     }
     uint32_t rawFileCount = rawDir->fileNameCache.names.size();
     if (rawFileCount == 0 || index >= static_cast<int>(rawFileCount)) {
+        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "GetRawFileName index out of range, index=%{public}d, count=%{public}u",
+            index, rawFileCount);
         return nullptr;
     }
     return rawDir->fileNameCache.names[index].c_str();
@@ -282,7 +325,20 @@ void OH_ResourceManager_CloseRawDir(RawDir *rawDir)
 
 int OH_ResourceManager_ReadRawFile(const RawFile *rawFile, void *buf, size_t length)
 {
-    if (rawFile == nullptr || rawFile->actualOffset == nullptr || buf == nullptr || length == 0) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReadRawFile invalid param: rawFile is null");
+        return 0;
+    }
+    if (rawFile->actualOffset == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReadRawFile invalid param: actualOffset is null");
+        return 0;
+    }
+    if (buf == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReadRawFile invalid param: buf is null");
+        return 0;
+    }
+    if (length == 0) {
+        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "ReadRawFile zero length");
         return 0;
     }
     if (rawFile->buffer != nullptr) {
@@ -292,7 +348,7 @@ int OH_ResourceManager_ReadRawFile(const RawFile *rawFile, void *buf, size_t len
         }
         int ret = memcpy_s(buf, length, rawFile->buffer + rawFile->actualOffset->offset, length);
         if (ret != 0) {
-            RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to copy to buf");
+            RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReadRawFile failed to copy to buf");
             return 0;
         }
         rawFile->actualOffset->offset += static_cast<int64_t>(length);
@@ -304,8 +360,21 @@ int OH_ResourceManager_ReadRawFile(const RawFile *rawFile, void *buf, size_t len
 
 int OH_ResourceManager_SeekRawFile(const RawFile *rawFile, long offset, int whence)
 {
-    if (rawFile == nullptr || rawFile->actualOffset == nullptr || (whence == SEEK_SET && offset < 0) ||
-        abs(offset) > rawFile->length) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile invalid param: rawFile is null");
+        return -1;
+    }
+    if (rawFile->actualOffset == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile invalid param: actualOffset is null");
+        return -1;
+    }
+    if (whence == SEEK_SET && offset < 0) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile invalid offset=%{public}ld for SEEK_SET", offset);
+        return -1;
+    }
+    if (abs(offset) > rawFile->length) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile offset out of range, offset=%{public}ld, len=%{public}lld",
+            offset, static_cast<long long>(rawFile->length));
         return -1;
     }
 
@@ -325,10 +394,13 @@ int OH_ResourceManager_SeekRawFile(const RawFile *rawFile, long offset, int when
             rawFile->actualOffset->offset = rawFile->length + offset;
             break;
         default:
+            RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile invalid whence=%{public}d", whence);
             return -1;
     }
 
     if (rawFile->actualOffset->offset < 0 || rawFile->actualOffset->offset > rawFile->length) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile new offset out of range, pos=%{public}lld, len=%{public}lld",
+            static_cast<long long>(rawFile->actualOffset->offset), static_cast<long long>(rawFile->length));
         rawFile->actualOffset->offset = prevOffset;
         return -1;
     }
@@ -338,7 +410,12 @@ int OH_ResourceManager_SeekRawFile(const RawFile *rawFile, long offset, int when
 
 long OH_ResourceManager_GetRawFileSize(RawFile *rawFile)
 {
-    if (rawFile == nullptr || rawFile->actualOffset == nullptr) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileSize invalid param: rawFile is null");
+        return 0;
+    }
+    if (rawFile->actualOffset == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileSize invalid param: actualOffset is null");
         return 0;
     }
 
@@ -347,11 +424,18 @@ long OH_ResourceManager_GetRawFileSize(RawFile *rawFile)
 
 long OH_ResourceManager_GetRawFileRemainingLength(const RawFile *rawFile)
 {
-    if (rawFile == nullptr || rawFile->actualOffset == nullptr) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileRemainingLength invalid param: rawFile is null");
+        return 0;
+    }
+    if (rawFile->actualOffset == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileRemainingLength invalid param: actualOffset is null");
         return 0;
     }
     if (rawFile->actualOffset->offset < 0 || rawFile->length < rawFile->actualOffset->offset) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "invalid offset in GetRawFileRemainingLength");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG,
+            "GetRawFileRemainingLength invalid offset, pos=%{public}lld, len=%{public}lld",
+            static_cast<long long>(rawFile->actualOffset->offset), static_cast<long long>(rawFile->length));
         return 0;
     }
 
@@ -369,7 +453,12 @@ void OH_ResourceManager_CloseRawFile(RawFile *rawFile)
 
 long OH_ResourceManager_GetRawFileOffset(const RawFile *rawFile)
 {
-    if (rawFile == nullptr || rawFile->actualOffset == nullptr) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileOffset invalid param: rawFile is null");
+        return 0;
+    }
+    if (rawFile->actualOffset == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileOffset invalid param: actualOffset is null");
         return 0;
     }
     return static_cast<long>(rawFile->actualOffset->offset);
@@ -378,12 +467,17 @@ long OH_ResourceManager_GetRawFileOffset(const RawFile *rawFile)
 static bool GetRawFileDescriptorFromHap(const RawFile *rawFile, RawFileDescriptor &descriptor)
 {
     ResourceManager::RawFileDescriptor resMgrDescriptor;
-    if (rawFile->resMgr->resManager == nullptr || rawFile->filePath == "") {
+    if (rawFile->resMgr->resManager == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptor failed: rawFile->resMgr->resManager is null");
+        return false;
+    }
+    if (rawFile->filePath == "") {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptor failed: rawFile->filePath is empty");
         return false;
     }
     RState state = rawFile->resMgr->resManager->GetRawFdNdkFromHap(rawFile->filePath, resMgrDescriptor);
     if (state != SUCCESS) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptorFromHap failed");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptor failed: rawFile->filePath is invalid or not found");
         return false;
     }
     descriptor.fd = resMgrDescriptor.fd;
@@ -399,7 +493,16 @@ bool OH_ResourceManager_GetRawFileDescriptor(const RawFile *rawFile, RawFileDesc
 
 bool OH_ResourceManager_GetRawFileDescriptorData(const RawFile *rawFile, RawFileDescriptor *descriptor)
 {
-    if (rawFile == nullptr || rawFile->actualOffset == nullptr || descriptor == nullptr) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptorData invalid param: rawFile is null");
+        return false;
+    }
+    if (rawFile->actualOffset == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptorData invalid param: actualOffset is null");
+        return false;
+    }
+    if (descriptor == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptorData invalid param: descriptor is null");
         return false;
     }
     if (rawFile->resMgr != nullptr) {
@@ -408,11 +511,11 @@ bool OH_ResourceManager_GetRawFileDescriptorData(const RawFile *rawFile, RawFile
     char paths[PATH_MAX] = {0};
 #ifdef __WINNT__
     if (!PathCanonicalizeA(paths, rawFile->filePath.c_str())) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to PathCanonicalizeA the rawFile path");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptorData PathCanonicalizeA failed");
     }
 #else
     if (realpath(rawFile->filePath.c_str(), paths) == nullptr) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to realpath the rawFile path");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptorData realpath failed, errno=%{public}d", errno);
     }
 #endif
     int fd = open(paths, O_RDONLY);
@@ -421,6 +524,7 @@ bool OH_ResourceManager_GetRawFileDescriptorData(const RawFile *rawFile, RawFile
         descriptor->length = static_cast<long>(rawFile->length);
         descriptor->start = static_cast<long>(rawFile->actualOffset->offset);
     } else {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptorData open failed, errno=%{public}d", errno);
         return false;
     }
     return true;
@@ -434,7 +538,7 @@ bool OH_ResourceManager_ReleaseRawFileDescriptor(const RawFileDescriptor &descri
 bool OH_ResourceManager_ReleaseRawFileDescriptorData(const RawFileDescriptor *descriptor)
 {
     if (descriptor == nullptr) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "descriptor is null in ReleaseRawFileDescriptorData");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReleaseRawFileDescriptorData invalid param: descriptor is null");
         return false;
     }
     if (descriptor->fd > 0) {
@@ -479,17 +583,17 @@ RawFile64 *LoadRawFileFromHap64(const NativeResourceManager *mgr, const char *fi
     ResourceManager::RawFileDescriptor resMgrDescriptor;
     RState state = mgr->resManager->GetRawFdNdkFromHap(fileName, resMgrDescriptor);
     if (state != SUCCESS) {
-        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "failed to get rawfile descriptor");
+        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "OpenRawFile64 get rawfile failed: fileName is invalid or not found");
         return nullptr;
     }
     auto result = std::make_unique<Raw>(fileName);
     result->pf = fdopen(resMgrDescriptor.fd, "rb");
     if (result->pf == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile64 fdopen failed, errno=%{public}d", errno);
         if (resMgrDescriptor.fd > 0) {
             close(resMgrDescriptor.fd);
             resMgrDescriptor.fd = 0;
         }
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to open rawfile descriptor");
         return nullptr;
     }
     result->length = resMgrDescriptor.length;
@@ -502,7 +606,16 @@ RawFile64 *LoadRawFileFromHap64(const NativeResourceManager *mgr, const char *fi
 RawFile64 *OH_ResourceManager_OpenRawFile64(const NativeResourceManager *mgr, const char *fileName)
 {
     std::lock_guard<std::mutex> lock(g_rawFile64Mutex);
-    if (mgr == nullptr || fileName == nullptr || mgr->resManager == nullptr) {
+    if (mgr == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile64 invalid param: mgr is null");
+        return nullptr;
+    }
+    if (fileName == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile64 invalid param: fileName is null");
+        return nullptr;
+    }
+    if (mgr->resManager == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile64 invalid param: mgr->resManager is null");
         return nullptr;
     }
 
@@ -513,17 +626,19 @@ RawFile64 *OH_ResourceManager_OpenRawFile64(const NativeResourceManager *mgr, co
     std::string filePath;
     RState state = mgr->resManager->GetRawFilePathByName(fileName, filePath);
     if (state != SUCCESS) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile64 get path failed: fileName is invalid or not found");
         return nullptr;
     }
     auto result = std::make_unique<Raw>(filePath);
     if (!result->open()) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "OpenRawFile64 open failed, errno=%{public}d", errno);
         return nullptr;
     }
 
     std::fseek(result->pf, 0, SEEK_END);
     long len = ftell(result->pf);
     if (len < 0) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to tell raw file size: %{public}s", fileName);
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to tell raw file size, errno=%{public}d", errno);
         return nullptr;
     }
     result->length = static_cast<int64_t>(len);
@@ -533,23 +648,42 @@ RawFile64 *OH_ResourceManager_OpenRawFile64(const NativeResourceManager *mgr, co
 
 int64_t OH_ResourceManager_ReadRawFile64(const RawFile64 *rawFile, void *buf, int64_t length)
 {
-    if (rawFile == nullptr || rawFile->raw == nullptr || buf == nullptr) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReadRawFile64 invalid param: rawFile is null");
+        return 0;
+    }
+    if (rawFile->raw == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReadRawFile64 invalid param: raw is null");
+        return 0;
+    }
+    if (buf == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReadRawFile64 invalid param: buf is null");
         return 0;
     }
     if (length < 0) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReadRawFile64 invalid length");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReadRawFile64 invalid param: length=%{public}lld < 0",
+            static_cast<long long>(length));
         return 0;
     }
     if (length == 0) {
+        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "ReadRawFile64 zero length");
         return 0;
     }
     int64_t len = OH_ResourceManager_GetRawFileRemainingLength64(rawFile);
     if (length > len) {
         length = len;
     }
+    if (length == 0) {
+        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "ReadRawFile64 no remaining data");
+        return 0;
+    }
     size_t ret = std::fread(buf, 1, length, rawFile->raw->pf);
     if (ret == 0) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to fread");
+        if (std::ferror(rawFile->raw->pf) != 0) {
+            RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReadRawFile64 fread failed");
+        } else {
+            RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "ReadRawFile64 reached EOF");
+        }
         return 0;
     }
     rawFile->raw->offset += length;
@@ -558,8 +692,22 @@ int64_t OH_ResourceManager_ReadRawFile64(const RawFile64 *rawFile, void *buf, in
 
 int OH_ResourceManager_SeekRawFile64(const RawFile64 *rawFile, int64_t offset, int whence)
 {
-    if (rawFile == nullptr || rawFile->raw == nullptr || (whence == SEEK_SET && offset < 0) ||
-        abs(offset) > rawFile->raw->length) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile64 invalid param: rawFile is null");
+        return -1;
+    }
+    if (rawFile->raw == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile64 invalid param: raw is null");
+        return -1;
+    }
+    if (whence == SEEK_SET && offset < 0) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile64 invalid offset=%{public}lld for SEEK_SET",
+            static_cast<long long>(offset));
+        return -1;
+    }
+    if (abs(offset) > rawFile->raw->length) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile64 offset out of range, offset=%{public}lld, len=%{public}lld",
+            static_cast<long long>(offset), static_cast<long long>(rawFile->raw->length));
         return -1;
     }
 
@@ -583,10 +731,13 @@ int OH_ResourceManager_SeekRawFile64(const RawFile64 *rawFile, int64_t offset, i
             actualOffset = rawFile->raw->start + rawFile->raw->length + offset;
             break;
         default:
+            RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile64 invalid whence=%{public}d", whence);
             return -1;
     }
 
     if (rawFile->raw->offset < 0 || rawFile->raw->offset > rawFile->raw->length) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "SeekRawFile64 new offset out of range, pos=%{public}lld, len=%{public}lld",
+            static_cast<long long>(rawFile->raw->offset), static_cast<long long>(rawFile->raw->length));
         rawFile->raw->offset = prevOffset;
         return -1;
     }
@@ -596,7 +747,12 @@ int OH_ResourceManager_SeekRawFile64(const RawFile64 *rawFile, int64_t offset, i
 
 int64_t OH_ResourceManager_GetRawFileSize64(RawFile64 *rawFile)
 {
-    if (rawFile == nullptr || rawFile->raw == nullptr) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileSize64 invalid param: rawFile is null");
+        return 0;
+    }
+    if (rawFile->raw == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileSize64 invalid param: raw is null");
         return 0;
     }
 
@@ -605,11 +761,18 @@ int64_t OH_ResourceManager_GetRawFileSize64(RawFile64 *rawFile)
 
 int64_t OH_ResourceManager_GetRawFileRemainingLength64(const RawFile64 *rawFile)
 {
-    if (rawFile == nullptr || rawFile->raw == nullptr) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileRemainingLength64 invalid param: rawFile is null");
+        return 0;
+    }
+    if (rawFile->raw == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileRemainingLength64 invalid param: raw is null");
         return 0;
     }
     if (rawFile->raw->offset < 0 || rawFile->raw->length < rawFile->raw->offset) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "invalid offset in GetRawFileRemainingLength64");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG,
+            "GetRawFileRemainingLength64 invalid offset, pos=%{public}lld, len=%{public}lld",
+            static_cast<long long>(rawFile->raw->offset), static_cast<long long>(rawFile->raw->length));
         return 0;
     }
 
@@ -627,7 +790,12 @@ void OH_ResourceManager_CloseRawFile64(RawFile64 *rawFile)
 
 int64_t OH_ResourceManager_GetRawFileOffset64(const RawFile64 *rawFile)
 {
-    if (rawFile == nullptr || rawFile->raw == nullptr) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileOffset64 invalid param: rawFile is null");
+        return 0;
+    }
+    if (rawFile->raw == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileOffset64 invalid param: raw is null");
         return 0;
     }
     return rawFile->raw->offset;
@@ -637,12 +805,13 @@ static bool GetRawFileDescriptorFromHap64(const RawFile64 *rawFile, RawFileDescr
 {
     ResourceManager::RawFileDescriptor resMgrDescriptor;
     if (rawFile->raw->resMgr->resManager == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptor64 failed: rawFile->raw->resMgr->resManager is null");
         return false;
     }
-    RState state = rawFile->raw->resMgr->resManager->
-        GetRawFdNdkFromHap(rawFile->raw->filePath, resMgrDescriptor);
+    RState state = rawFile->raw->resMgr->resManager->GetRawFdNdkFromHap(rawFile->raw->filePath, resMgrDescriptor);
     if (state != SUCCESS) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptorFromHap64 failed");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG,
+            "GetRawFileDescriptor64 failed: rawFile->raw->filePath is invalid or not found");
         return false;
     }
     descriptor->fd = resMgrDescriptor.fd;
@@ -653,7 +822,16 @@ static bool GetRawFileDescriptorFromHap64(const RawFile64 *rawFile, RawFileDescr
 
 bool OH_ResourceManager_GetRawFileDescriptor64(const RawFile64 *rawFile, RawFileDescriptor64 *descriptor)
 {
-    if (rawFile == nullptr || rawFile->raw == nullptr || descriptor == nullptr) {
+    if (rawFile == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptor64 invalid param: rawFile is null");
+        return false;
+    }
+    if (rawFile->raw == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptor64 invalid param: raw is null");
+        return false;
+    }
+    if (descriptor == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptor64 invalid param: descriptor is null");
         return false;
     }
     if (rawFile->raw->resMgr != nullptr) {
@@ -662,12 +840,12 @@ bool OH_ResourceManager_GetRawFileDescriptor64(const RawFile64 *rawFile, RawFile
     char paths[PATH_MAX] = {0};
 #ifdef __WINNT__
     if (!PathCanonicalizeA(paths, rawFile->raw->filePath.c_str())) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to PathCanonicalizeA the rawFile path");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptor64 PathCanonicalizeA failed");
         return false;
     }
 #else
     if (realpath(rawFile->raw->filePath.c_str(), paths) == nullptr) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "failed to realpath the rawFile path");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptor64 realpath failed, errno=%{public}d", errno);
         return false;
     }
 #endif
@@ -677,6 +855,7 @@ bool OH_ResourceManager_GetRawFileDescriptor64(const RawFile64 *rawFile, RawFile
         descriptor->length = rawFile->raw->length;
         descriptor->start = rawFile->raw->offset;
     } else {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "GetRawFileDescriptor64 open failed, errno=%{public}d", errno);
         return false;
     }
     return true;
@@ -685,7 +864,7 @@ bool OH_ResourceManager_GetRawFileDescriptor64(const RawFile64 *rawFile, RawFile
 bool OH_ResourceManager_ReleaseRawFileDescriptor64(const RawFileDescriptor64 *descriptor)
 {
     if (descriptor == nullptr) {
-        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "descriptor is null in ReleaseRawFileDescriptor64");
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "ReleaseRawFileDescriptor64 invalid param: descriptor is null");
         return false;
     }
     if (descriptor->fd > 0) {
@@ -697,12 +876,21 @@ bool OH_ResourceManager_ReleaseRawFileDescriptor64(const RawFileDescriptor64 *de
 bool OH_ResourceManager_IsRawDir(const NativeResourceManager *mgr, const char *path)
 {
     bool result = false;
-    if (mgr == nullptr || path == nullptr || mgr->resManager == nullptr) {
+    if (mgr == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "IsRawDir invalid param: mgr is null");
+        return result;
+    }
+    if (path == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "IsRawDir invalid param: path is null");
+        return result;
+    }
+    if (mgr->resManager == nullptr) {
+        RESMGR_HILOGE(RESMGR_RAWFILE_TAG, "IsRawDir invalid param: mgr->resManager is null");
         return result;
     }
     RState state = mgr->resManager->IsRawDirFromHap(path, result);
     if (state != SUCCESS) {
-        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "failed to determine whether the path is a directory");
+        RESMGR_HILOGD(RESMGR_RAWFILE_TAG, "IsRawDir failed: path is invalid or not found");
         return result;
     }
     return result;
