@@ -1120,8 +1120,7 @@ void RunThemePackOperations(ResourceManager &manager, const std::string &inputTe
     if (themeManager == nullptr) {
         return;
     }
-    RecordResult(themeManager->IsFirstLoadResource());
-    RecordResult(themeManager->IsUpdateByUserId(THEME_USER_ID));
+    RecordResult(themeManager->IsFirstLoadResource(THEME_USER_ID));
     std::shared_ptr<ThemeBundleResource> holder = RunThemeSkinOperations(themeManager, manager, inputText);
     RunThemeIconOperations(themeManager, manager, inputText, fuzzId);
     RunThemeUpdateOperations(themeManager, fuzzId);

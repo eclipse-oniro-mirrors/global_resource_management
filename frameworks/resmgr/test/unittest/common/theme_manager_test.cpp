@@ -15,9 +15,15 @@
 
 #include "theme_manager_test.h"
 
+#include <atomic>
+#include <cstdio>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
 #include "resource_manager_test_common.h"
 #include "theme_pack_manager.h"
-#include <cstdio>
 using namespace OHOS::Global::Resource;
 using namespace testing::ext;
 namespace {
@@ -41,6 +47,96 @@ void CleanupTestFlags()
     if (remove("/data/test/theme/100/a/app/flag") != 0) {}
     if (remove("/data/test/theme/103/a/app/flag") != 0) {}
     if (remove("/data/test/theme/100/b/app/flag") != 0) {}
+}
+
+void CreateAndReleaseThemeResourceManager(const std::string &bundleName, int32_t userId, uint32_t themeId = 0)
+{
+    ResConfigImpl resConfig;
+    if (themeId != 0) {
+        resConfig.SetThemeId(themeId);
+    }
+    std::vector<std::string> overlayPaths;
+    auto resourceManager = CreateResourceManager(bundleName, "entry", "", overlayPaths, resConfig, 0, userId);
+    EXPECT_NE(resourceManager, nullptr);
+}
+
+void PushThemeIconSentinel(const std::shared_ptr<ThemePackManager> &themeManager, int32_t userId,
+    const std::shared_ptr<ThemeResource> &sentinel)
+{
+    std::lock_guard<std::mutex> lock(themeManager->lockIcon_);
+    themeManager->iconResource_[userId].push_back(sentinel);
+}
+
+bool HasOnlyThemeIconSentinel(const std::shared_ptr<ThemePackManager> &themeManager, int32_t userId,
+    const std::shared_ptr<ThemeResource> &sentinel)
+{
+    std::lock_guard<std::mutex> lock(themeManager->lockIcon_);
+    auto it = themeManager->iconResource_.find(userId);
+    if (it == themeManager->iconResource_.end()) {
+        return false;
+    }
+    return it->second.size() == 1U && it->second[0].get() == sentinel.get();
+}
+
+int32_t SnapshotCurrentUserId(const std::shared_ptr<ThemePackManager> &themeManager)
+{
+    std::lock_guard<std::mutex> lock(themeManager->lockUserId_);
+    return themeManager->currentUserId_;
+}
+
+void ResetThemePackManagerTestState(const std::shared_ptr<ThemePackManager> &themeManager,
+    const std::vector<int32_t> &userIds)
+{
+    {
+        std::lock_guard<std::mutex> lock(themeManager->lockIcon_);
+        for (int32_t userId : userIds) {
+            themeManager->iconResource_.erase(userId);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(themeManager->lockIconValue_);
+        for (int32_t userId : userIds) {
+            themeManager->iconMaskValuesMap_.erase(userId);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(themeManager->lockHighlightIcon_);
+        for (int32_t userId : userIds) {
+            themeManager->themeMaskMap_.erase(userId);
+            themeManager->themeStrokeMap_.erase(userId);
+            themeManager->iconHighlightValueMap_.erase(userId);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(themeManager->lockThemeMaps_);
+        for (int32_t userId : userIds) {
+            themeManager->themeIdMap_.erase(userId);
+            themeManager->firstLoadMap_.erase(userId);
+            themeManager->themeIconMap_.erase(userId);
+            themeManager->themeSkinMap_.erase(userId);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(themeManager->lockBasePath_);
+        for (int32_t userId : userIds) {
+            themeManager->basePathMap_.erase(userId);
+        }
+    }
+    {
+        std::unique_lock<std::shared_mutex> lock(themeManager->lockSkin_);
+        for (int32_t userId : userIds) {
+            themeManager->skinResource_.erase(userId);
+            themeManager->systemSkinResource_.erase(userId);
+        }
+    }
+}
+
+void CleanupThemeIconSentinelTestState(const std::shared_ptr<ThemePackManager> &themeManager,
+    int32_t firstUserId, int32_t secondUserId, int32_t savedUserId)
+{
+    ResetThemePackManagerTestState(themeManager, { firstUserId, secondUserId });
+    std::lock_guard<std::mutex> lock(themeManager->lockUserId_);
+    themeManager->currentUserId_ = savedUserId;
 }
 
 class ThemeManagerTest : public testing::Test {
@@ -906,20 +1002,19 @@ HWTEST_F(ThemeManagerTest, ThemeManagerTestGetHighlightIconTest001, TestSize.Lev
 }
 
 /*
- * @tc.name: ThemeManagerTestIsUpdateByUserIdTest001
- * @tc.desc: Test IsUpdateByUserId function, file case.
+ * @tc.name: ThemeManagerTestIsFirstLoadResourceTest001
+ * @tc.desc: Test first-load state is isolated by user and only returned once per user.
  * @tc.type: FUNC
  */
-HWTEST_F(ThemeManagerTest, ThemeManagerTestIsUpdateByUserIdTest001, TestSize.Level1)
+HWTEST_F(ThemeManagerTest, ThemeManagerTestIsFirstLoadResourceTest001, TestSize.Level1)
 {
-    int32_t userId = 100;
-    tm->UpdateUserId(userId);
-    bool result = tm->IsUpdateByUserId(userId);
-    ASSERT_FALSE(result);
-
-    userId = 101;
-    result = tm->IsUpdateByUserId(userId);
-    ASSERT_TRUE(result);
+    constexpr int32_t firstUserId = 20090;
+    constexpr int32_t secondUserId = 20091;
+    EXPECT_TRUE(tm->IsFirstLoadResource(firstUserId));
+    EXPECT_FALSE(tm->IsFirstLoadResource(firstUserId));
+    EXPECT_TRUE(tm->IsFirstLoadResource(secondUserId));
+    EXPECT_FALSE(tm->IsFirstLoadResource(secondUserId));
+    ResetThemePackManagerTestState(tm, { firstUserId, secondUserId });
 }
 
 /*
@@ -1040,6 +1135,159 @@ HWTEST_F(ThemeManagerTest, ThemeManagerTestUpdateThemeIdTest001, TestSize.Level1
     result = tm->UpdateThemeId(1000, 100);
     CleanupTestFlags();
     EXPECT_TRUE(result);
+}
+
+/*
+ * @tc.name: ThemeManagerTestThemeLoadDecisionTest001
+ * @tc.desc: Test first-load and theme-version decisions, including a first non-zero themeId.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ThemeManagerTest, ThemeManagerTestThemeLoadDecisionTest001, TestSize.Level1)
+{
+    constexpr int32_t userId = 20100;
+    EXPECT_FALSE(tm->UpdateThemeId(0, userId));
+    EXPECT_TRUE(tm->IsFirstLoadResource(userId));
+    EXPECT_FALSE(tm->UpdateThemeId(0, userId));
+    EXPECT_FALSE(tm->IsFirstLoadResource(userId));
+    EXPECT_TRUE(tm->UpdateThemeId(7, userId));
+    EXPECT_FALSE(tm->IsFirstLoadResource(userId));
+    EXPECT_FALSE(tm->UpdateThemeId(0, userId));
+    EXPECT_FALSE(tm->UpdateThemeId(7, userId));
+    EXPECT_TRUE(tm->UpdateThemeId(8, userId));
+    EXPECT_FALSE(tm->IsFirstLoadResource(userId));
+
+    constexpr int32_t firstNonZeroUserId = 20105;
+    EXPECT_TRUE(tm->UpdateThemeId(7, firstNonZeroUserId));
+    EXPECT_TRUE(tm->IsFirstLoadResource(firstNonZeroUserId));
+    EXPECT_FALSE(tm->UpdateThemeId(7, firstNonZeroUserId));
+    EXPECT_FALSE(tm->IsFirstLoadResource(firstNonZeroUserId));
+    ResetThemePackManagerTestState(tm, { userId, firstNonZeroUserId });
+}
+
+/*
+ * @tc.name: ThemeManagerTestCreateResourceManagerPerUserLoadTest001
+ * @tc.desc: Test first CreateResourceManager loads icons and alternating users do not reload.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ThemeManagerTest, ThemeManagerTestCreateResourceManagerPerUserLoadTest001, TestSize.Level1)
+{
+    constexpr int32_t firstUserId = 20110;
+    constexpr int32_t secondUserId = 20111;
+    int32_t savedUserId = SnapshotCurrentUserId(tm);
+    auto firstMarker = std::make_shared<ThemeResource>();
+    auto secondMarker = std::make_shared<ThemeResource>();
+    PushThemeIconSentinel(tm, firstUserId, firstMarker);
+    PushThemeIconSentinel(tm, secondUserId, secondMarker);
+    CreateAndReleaseThemeResourceManager("ohos.global.test.firstUser", firstUserId);
+    EXPECT_FALSE(HasOnlyThemeIconSentinel(tm, firstUserId, firstMarker));
+    EXPECT_TRUE(HasOnlyThemeIconSentinel(tm, secondUserId, secondMarker));
+    CreateAndReleaseThemeResourceManager("ohos.global.test.secondUser", secondUserId);
+    EXPECT_FALSE(HasOnlyThemeIconSentinel(tm, secondUserId, secondMarker));
+
+    auto firstSentinel = std::make_shared<ThemeResource>();
+    auto secondSentinel = std::make_shared<ThemeResource>();
+    PushThemeIconSentinel(tm, firstUserId, firstSentinel);
+    PushThemeIconSentinel(tm, secondUserId, secondSentinel);
+    constexpr int32_t switchCount = 32;
+    for (int32_t index = 0; index < switchCount; ++index) {
+        CreateAndReleaseThemeResourceManager("ohos.global.test.firstUser", firstUserId);
+        CreateAndReleaseThemeResourceManager("ohos.global.test.secondUser", secondUserId);
+    }
+    EXPECT_TRUE(HasOnlyThemeIconSentinel(tm, firstUserId, firstSentinel));
+    EXPECT_TRUE(HasOnlyThemeIconSentinel(tm, secondUserId, secondSentinel));
+    CleanupThemeIconSentinelTestState(tm, firstUserId, secondUserId, savedUserId);
+}
+
+/*
+ * @tc.name: ThemeManagerTestCreateResourceManagerFirstNonZeroThemeIdTest001
+ * @tc.desc: Test CreateResourceManager records a first non-zero themeId and does not reload the same version.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ThemeManagerTest, ThemeManagerTestCreateResourceManagerFirstNonZeroThemeIdTest001, TestSize.Level1)
+{
+    constexpr int32_t userId = 20112;
+    constexpr uint32_t themeId = 7;
+    auto firstMarker = std::make_shared<ThemeResource>();
+    PushThemeIconSentinel(tm, userId, firstMarker);
+    CreateAndReleaseThemeResourceManager("ohos.global.test.nonZero", userId, themeId);
+    EXPECT_FALSE(HasOnlyThemeIconSentinel(tm, userId, firstMarker));
+    auto sentinel = std::make_shared<ThemeResource>();
+    PushThemeIconSentinel(tm, userId, sentinel);
+    CreateAndReleaseThemeResourceManager("ohos.global.test.nonZero", userId, themeId);
+    EXPECT_TRUE(HasOnlyThemeIconSentinel(tm, userId, sentinel));
+    ResetThemePackManagerTestState(tm, { userId });
+}
+
+/*
+ * @tc.name: ThemeManagerTestAlternateUsersLoadDecisionTest001
+ * @tc.desc: Test alternating users with unspecified themeIds only triggers each user's first load.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ThemeManagerTest, ThemeManagerTestAlternateUsersLoadDecisionTest001, TestSize.Level1)
+{
+    constexpr int32_t firstUserId = 20101;
+    constexpr int32_t secondUserId = 20102;
+    constexpr int32_t switchCount = 32;
+    EXPECT_FALSE(tm->UpdateThemeId(0, firstUserId));
+    EXPECT_TRUE(tm->IsFirstLoadResource(firstUserId));
+    EXPECT_FALSE(tm->UpdateThemeId(0, secondUserId));
+    EXPECT_TRUE(tm->IsFirstLoadResource(secondUserId));
+    for (int32_t index = 0; index < switchCount; ++index) {
+        EXPECT_FALSE(tm->UpdateThemeId(0, firstUserId));
+        EXPECT_FALSE(tm->IsFirstLoadResource(firstUserId));
+        EXPECT_FALSE(tm->UpdateThemeId(0, secondUserId));
+        EXPECT_FALSE(tm->IsFirstLoadResource(secondUserId));
+    }
+    ResetThemePackManagerTestState(tm, { firstUserId, secondUserId });
+}
+
+/*
+ * @tc.name: ThemeManagerTestConcurrentFirstLoadTest001
+ * @tc.desc: Test concurrent first loads of one user only trigger one update.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ThemeManagerTest, ThemeManagerTestConcurrentFirstLoadTest001, TestSize.Level1)
+{
+    constexpr int32_t userId = 20103;
+    constexpr size_t workerCount = 14;
+    auto manager = tm;
+    auto start = std::make_shared<std::atomic<bool>>(false);
+    auto updateCount = std::make_shared<std::atomic<int32_t>>(0);
+    std::vector<std::thread> workers;
+    workers.reserve(workerCount);
+    for (size_t index = 0; index < workerCount; ++index) {
+        workers.emplace_back([manager, userId, start, updateCount]() {
+            while (!start->load()) {
+                std::this_thread::yield();
+            }
+            if (manager->IsFirstLoadResource(userId)) {
+                updateCount->fetch_add(1);
+            }
+        });
+    }
+    start->store(true);
+    for (auto &worker : workers) {
+        worker.join();
+    }
+    EXPECT_EQ(updateCount->load(), 1);
+    EXPECT_FALSE(tm->IsFirstLoadResource(userId));
+    ResetThemePackManagerTestState(tm, { userId });
+}
+
+/*
+ * @tc.name: ThemeManagerTestFirstLoadAfterCallbackTest001
+ * @tc.desc: Test a theme version callback does not consume the first full resource load.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ThemeManagerTest, ThemeManagerTestFirstLoadAfterCallbackTest001, TestSize.Level1)
+{
+    constexpr int32_t userId = 20104;
+    EXPECT_TRUE(tm->UpdateThemeId(9, userId));
+    EXPECT_TRUE(tm->IsFirstLoadResource(userId));
+    EXPECT_FALSE(tm->IsFirstLoadResource(userId));
+    EXPECT_FALSE(tm->UpdateThemeId(0, userId));
+    EXPECT_FALSE(tm->UpdateThemeId(9, userId));
+    ResetThemePackManagerTestState(tm, { userId });
 }
 
 /*

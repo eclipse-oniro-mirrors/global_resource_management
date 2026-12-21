@@ -667,10 +667,10 @@ bool ThemePackManager::UpdateThemeSkin(uint32_t newThemeSkin, int32_t userId)
     return UpdateThemeValue(themeSkinMap_, newThemeSkin, userId, "themeSkin");
 }
 
-bool ThemePackManager::IsFirstLoadResource()
+bool ThemePackManager::IsFirstLoadResource(int32_t userId)
 {
-    bool expected = true;
-    return isFirstCreate_.compare_exchange_strong(expected, false);
+    std::lock_guard<std::mutex> lock(this->lockThemeMaps_);
+    return firstLoadMap_.insert(userId).second;
 }
 
 bool ThemePackManager::HasIconInTheme(const std::string &bundleName, int32_t userId)
@@ -803,12 +803,6 @@ RState ThemePackManager::GetThemeIconFromCache(const std::string &iconTag, std::
         return SUCCESS;
     }
     return NOT_FOUND;
-}
-
-bool ThemePackManager::IsUpdateByUserId(int32_t userId)
-{
-    std::lock_guard<std::mutex> lock(this->lockUserId_);
-    return userId != 0 && currentUserId_ != userId;
 }
 
 void ThemePackManager::UpdateUserId(int32_t userId)
