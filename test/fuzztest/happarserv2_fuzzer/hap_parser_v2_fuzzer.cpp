@@ -146,7 +146,7 @@ void HapParserV2FuzzTest(uint8_t control, std::vector<uint8_t> &input)
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
-    if (data == nullptr || size > OHOS::Global::Resource::Fuzz::MAX_FUZZ_TEXT_INPUT_SIZE) {
+    if (data == nullptr) {
         return 0;
     }
     FuzzedDataProvider fdp(data, size);
