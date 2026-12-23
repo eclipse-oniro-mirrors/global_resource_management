@@ -16,17 +16,11 @@
 <configuration ver="2.0">
   <target name="ResmgrFuzzTest">
     <preparer>
-      <option name="push" value="fixtures/all_hap -> /data/test/resmgr_fuzz_fixtures/" src="res"/>
-      <option name="push" value="fixtures/new_module_hap -> /data/test/resmgr_fuzz_fixtures/" src="res"/>
-      <option name="push" value="fixtures/overlay_v1_hap -> /data/test/resmgr_fuzz_fixtures/" src="res"/>
-      <option name="push" value="fixtures/overlay_v2_hap -> /data/test/resmgr_fuzz_fixtures/" src="res"/>
-      <option name="push" value="fixtures/theme_pattern_json -> /data/test/resmgr_fuzz_fixtures/" src="res"/>
-      <option name="push" value="fixtures/theme_missing_value_json -> /data/test/resmgr_fuzz_fixtures/" src="res"/>
-      <option name="push" value="fixtures/theme_foreground_png -> /data/test/resmgr_fuzz_fixtures/" src="res"/>
-      <option name="push" value="fixtures/theme_background_png -> /data/test/resmgr_fuzz_fixtures/" src="res"/>
+      <option name="shell" value="mkdir -p /data/test/fixtures"/>
+      <option name="push" value="fixtures -> /data/test/" src="res"/>
     </preparer>
     <cleaner>
-      <option name="shell" value="rm -rf /data/test/resmgr_fuzz_fixtures"/>
+      <option name="shell" value="rm -rf /data/test/fixtures"/>
       <option name="shell" value="rm -rf /data/test/resmgr_index_fuzz/resmgr_theme"/>
     </cleaner>
   </target>

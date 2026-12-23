@@ -183,16 +183,33 @@ struct ResourceContext {
 
 bool ReadFixture(const std::string &name, std::vector<uint8_t> &decoded)
 {
-    std::string fixturePath = "/data/test/resmgr_fuzz_fixtures/" + name;
-    if (!Utils::IsFileExist(fixturePath)) {
-        fixturePath = "fixtures/" + name;
+    const std::vector<std::string> fixturePaths = {
+        "/data/test/fixtures/fixtures/" + name,
+        "/data/test/fixtures/" + name,
+        "fixtures/" + name,
+    };
+    std::string fixturePath;
+    for (const std::string &candidate : fixturePaths) {
+        if (Utils::IsFileExist(candidate)) {
+            fixturePath = candidate;
+            break;
+        }
+    }
+    if (fixturePath.empty()) {
+        fprintf(stderr, "ResmgrFuzzTest: fixture not found: %s\n", name.c_str());
+        return false;
     }
     std::ifstream input(fixturePath, std::ios::binary);
     if (!input.good()) {
+        fprintf(stderr, "ResmgrFuzzTest: fixture open failed: %s\n", fixturePath.c_str());
         return false;
     }
     std::vector<uint8_t> encoded((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-    return Fuzz::NormalizeCorpusInput(encoded, decoded);
+    const bool decodedResult = Fuzz::NormalizeCorpusInput(encoded, decoded);
+    if (!decodedResult) {
+        fprintf(stderr, "ResmgrFuzzTest: fixture decode failed: %s\n", fixturePath.c_str());
+    }
+    return decodedResult;
 }
 
 bool LoadFixture(const std::string &name, std::string &path)
@@ -332,6 +349,8 @@ ResourceContext &GetResourceContext()
     static bool attempted = false;
     if (!attempted) {
         context.initialized = InitializeContext(context);
+        const char *state = context.initialized ? "succeeded" : "failed";
+        fprintf(stderr, "ResmgrFuzzTest: fixture initialization %s\n", state);
         attempted = true;
     }
     return context;
